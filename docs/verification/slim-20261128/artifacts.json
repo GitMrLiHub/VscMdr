@@ -1,0 +1,90 @@
+{
+  "date": "2026-11-28",
+  "platform": "win32",
+  "osRelease": "10.0.19045",
+  "architecture": "x64",
+  "sizeLimit": null,
+  "releaseBytes": 1525821,
+  "zipBytes": 590909,
+  "imports": [
+    "USER32.dll",
+    "SHELL32.dll",
+    "ole32.dll",
+    "ADVAPI32.dll",
+    "COMDLG32.dll",
+    "VERSION.dll",
+    "KERNEL32.dll"
+  ],
+  "files": [
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/defaults/settings.json",
+      "length": 1163,
+      "sha256": "f760b3baab6bcc8b7b994ae53a205ff393328c8b14256d9a337c3c050dc0f435"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/build.id",
+      "length": 32,
+      "sha256": "47180e688f081c010af1a45978ff54fff3759820205af1e4f8f96e3c82842b67"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/extension.cjs",
+      "length": 547866,
+      "sha256": "094ab7787efa4332f68a983f44550b8f36ce24f16fbf5df408753b3ae9d46b6f"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/render-worker.cjs",
+      "length": 511199,
+      "sha256": "f170a93d0eb59cfa185d4435a8d60a36efe37cce4f27c65f348aa50fd21e163e"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/webview/code-dark.css",
+      "length": 2177,
+      "sha256": "603240e9a7c78cbb006986228155c433b14ac61236805eaa79bfeb96d3c73f75"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/webview/code-light.css",
+      "length": 2174,
+      "sha256": "4164771f545d87f697360d9b1fa176ce8759a9acf83f1c47212aa1c2d2e0d619"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/webview/main.js",
+      "length": 24449,
+      "sha256": "356be7e7706819c678b697048a363d6bf539d762028036f17c438a272724ea70"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/dist/webview/reader.css",
+      "length": 8276,
+      "sha256": "85604026066e3c7a92c25329820a8c90f24cb4d25bd4a1b0504d7360611fa3c9"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/extensions/local-vscmdr.vscmdr-prototype-0.3.0/package.json",
+      "length": 3271,
+      "sha256": "76a4a54fadc8f43bb8a99028e680c094123d82986f07e58cca2d6c0eb536b80e"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/THIRD-PARTY-NOTICES.txt",
+      "length": 47878,
+      "sha256": "41096772f2249dbaf3f7447a8ee647649e202ba6008f4f7d787099ca0fa16068"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/USAGE.md",
+      "length": 7105,
+      "sha256": "4e8a1bc0d53f032685c4af5817cf2446f90dace4b17d21de3d3a987b938c542e"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/VscMdr.exe",
+      "length": 367616,
+      "sha256": "d4e25b0b22750df89e01cd639924452e9fb1bdc8a6b2fdb9850e8439e0920203"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64/release.json",
+      "length": 2615,
+      "sha256": "fafb0703016e43ce5cf1dd507540e7d26a4f28b0ff993ad3ee50898a038a51fc"
+    },
+    {
+      "path": "dist/VscMdr-0.3.0-win-x64.zip",
+      "length": 590909,
+      "sha256": "f3b24169ae9be2bf0db6eb78d965d203f714f3fdff04022fa0f981cf2f66a555"
+    }
+  ]
+}

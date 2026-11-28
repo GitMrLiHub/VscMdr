@@ -1,0 +1,35 @@
+{
+  "files.autoSave": "off",
+  "files.hotExit": "off",
+  "window.restoreWindows": "none",
+  "workbench.startupEditor": "none",
+  "workbench.editor.enablePreview": false,
+  "workbench.editor.enablePreviewFromQuickOpen": false,
+  "workbench.editorAssociations": {
+    "*.[mM][dD]": "vscmdr.reader",
+    "*.[mM][aA][rR][kK][dD][oO][wW][nN]": "vscmdr.reader",
+    "*.[mM][kK][dD]": "vscmdr.reader"
+  },
+  "files.readonlyInclude": {
+    "**/*.[mM][dD]": true,
+    "**/*.[mM][aA][rR][kK][dD][oO][wW][nN]": true,
+    "**/*.[mM][kK][dD]": true
+  },
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "extensions.autoUpdate": "off",
+  "extensions.autoCheckUpdates": false,
+  "extensions.ignoreRecommendations": true,
+  "workbench.enableExperiments": false,
+  "workbench.settings.enableNaturalLanguageSearch": false,
+  "chat.disableAIFeatures": true,
+  "workbench.activityBar.location": "hidden",
+  "workbench.statusBar.visible": false,
+  "window.title": "${activeEditorShort}${separator}VscMdr",
+  "window.menuBarVisibility": "compact",
+  "window.commandCenter": false,
+  "workbench.settings.applyToAllProfiles": [],
+  "window.titleBarStyle": "custom",
+  "workbench.editor.editorActionsLocation": "titleBar",
+  "workbench.layoutControl.enabled": false
+}

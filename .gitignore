@@ -1,0 +1,12 @@
+.tools/
+dist/
+**/bin/
+**/obj/
+**/TestResults/
+*.user
+*.log
+build/
+prototype/.audit/
+prototype/dist/
+data/
+docs/verification/**/active-run.json

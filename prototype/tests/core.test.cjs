@@ -130,11 +130,48 @@ test('rejects oversized image dimensions and incomplete image headers', async ()
   await assert.rejects(core.loadLocalImage(source, '../truncated.png'));
 });
 
-test('refuses automatic image access to a different network share', () => {
+test('rejects GIF frames that exceed a small logical canvas while allowing a valid GIF', async () => {
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const file = path.join(folder, 'frame.gif');
+  await fs.writeFile(file, gif);
+  assert.equal((await core.loadLocalImage(source, '../frame.gif')).pixels, 1);
+  const descriptor = gif.indexOf(0x2c);
+  assert(descriptor > 0); gif.writeUInt16LE(8192, descriptor + 5);
+  await fs.writeFile(file, gif);
+  await assert.rejects(core.loadLocalImage(source, '../frame.gif'), /帧尺寸/);
+});
+
+test('rejects WebP frames outside the canvas and incomplete animation headers', async () => {
+  const riff = Buffer.alloc(54); riff.write('RIFF', 0); riff.writeUInt32LE(46, 4); riff.write('WEBPVP8X', 8);
+  riff.writeUInt32LE(10, 16); riff[20] = 2; // one pixel extended canvas
+  riff.write('ANMF', 30); riff.writeUInt32LE(16, 34); riff.writeUIntLE(8191, 44, 3);
+  await fs.writeFile(path.join(folder, 'frame.webp'), riff);
+  await assert.rejects(core.loadLocalImage(source, '../frame.webp'), /帧尺寸/);
+  const short = riff.subarray(0, 46); short.writeUInt32LE(38, 4); short.writeUInt32LE(8, 34);
+  await fs.writeFile(path.join(folder, 'frame.webp'), short);
+  await assert.rejects(core.loadLocalImage(source, '../frame.webp'), /帧头不完整/);
+});
+
+test('validates APNG declared counts, actual frame rectangles and chunk boundaries', async () => {
+  const chunk = (type, bytes) => { const b = Buffer.alloc(bytes.length + 12); b.writeUInt32BE(bytes.length); b.write(type, 4); bytes.copy(b, 8); return b; };
+  const actl = Buffer.alloc(8); actl.writeUInt32BE(1);
+  const fctl = Buffer.alloc(26); fctl.writeUInt32BE(1, 4); fctl.writeUInt32BE(1, 8);
+  const file = path.join(folder, 'frame.png');
+  const write = async (a, f) => fs.writeFile(file, Buffer.concat([png.subarray(0, 33), chunk('acTL', a), ...f.map(b => chunk('fcTL', b)), png.subarray(33)]));
+  await write(actl, [fctl]); assert.equal((await core.loadLocalImage(source, '../frame.png')).pixels, 1);
+  fctl.writeUInt32BE(8192, 4); await write(actl, [fctl]);
+  await assert.rejects(core.loadLocalImage(source, '../frame.png'), /帧尺寸/);
+  await write(actl, []); await assert.rejects(core.loadLocalImage(source, '../frame.png'), /帧数与声明/);
+  actl.writeUInt32BE(0); await write(actl, []); await assert.rejects(core.loadLocalImage(source, '../frame.png'), /帧数无效/);
+  const truncated = Buffer.from(png); truncated.writeUInt32BE(4000, 33); await fs.writeFile(file, truncated);
+  await assert.rejects(core.loadLocalImage(source, '../frame.png'), /PNG 数据不完整/);
+});
+
+test('rejects network image paths including the document own share', () => {
   assert.throws(() => core.resolveImageReference(source, 'file://fileserver/share/image.png'), /网络共享/);
   if (process.platform === 'win32') {
     const unc = '\\\\fileserver\\share\\docs\\a.md';
-    assert.equal(core.resolveImageReference(unc, '../image.png'), '\\\\fileserver\\share\\image.png');
+    assert.throws(() => core.resolveImageReference(unc, '../image.png'), /网络共享/);
     assert.throws(() => core.resolveImageReference(unc, 'file://fileserver/other/image.png'), /网络共享/);
   }
 });
@@ -156,8 +193,8 @@ test('provides copy text for indented as well as fenced code blocks', async () =
 });
 
 test('rejects excessive parsed structure and heading counts', async () => {
-  await assert.rejects(core.renderMarkdown(workerPath, '# heading\n'.repeat(2001)), /标题/);
-  await assert.rejects(core.renderMarkdown(workerPath, '- x\n'.repeat(15_000)), /结构|节点/);
+  await assert.rejects(core.renderMarkdown(workerPath, '# heading\n'.repeat(core.MAX_HEADINGS + 1)), /标题/);
+  await assert.rejects(core.renderMarkdown(workerPath, '- x\n'.repeat(Math.floor(core.MAX_RENDER_TOKENS / 6) + 2)), /结构|节点/);
 });
 
 test('generates unique namespaced heading IDs and ignores fenced false headings', async () => {
@@ -214,7 +251,7 @@ test('render entry refuses oversized input and invalid timeouts', async () => {
 });
 
 test('reads and renders the actual specification documents without changing hashes', async () => {
-  const root = path.resolve(__dirname, '../..');
+  const root = path.resolve(__dirname, '../../docs');
   const names = (await fs.readdir(root)).filter(name => name.endsWith('.md'));
   assert(names.length >= 4);
   const hash = data => createHash('sha256').update(data).digest('hex');

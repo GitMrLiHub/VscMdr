@@ -1,0 +1,12 @@
+[
+  {
+    "path": "dist/VscMdr-0.3.7-win-x64.zip",
+    "length": 1307963,
+    "sha256": "40f9c520dee5a4554e055eb489cc62ba7c7b8c86476f6d1809295d4020ae9da0"
+  },
+  {
+    "path": "dist/VscMdr-0.3.7-win-x64/VscMdr.exe",
+    "length": 395264,
+    "sha256": "183021788df206097950025e9bd262bbcb334e1f9c28d779ed9ba39c72de032c"
+  }
+]

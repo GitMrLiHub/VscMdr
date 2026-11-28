@@ -23,7 +23,7 @@ export function renderMarkdown(
     }
     const worker = new Worker(workerPath, {
       workerData: { markdown },
-      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16 }
+      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }
     });
     let settled = false;
     const finish = (error?: Error, value?: RenderOutput) => {

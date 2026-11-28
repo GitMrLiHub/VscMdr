@@ -1,0 +1,82 @@
+{
+  "product": "VscMdr",
+  "version": "0.3.3",
+  "runtime": "win-x64",
+  "minimumCode": "1.148.0",
+  "mode": "single-window",
+  "math": false,
+  "mermaid": false,
+  "bundledRuntime": false,
+  "sizeLimit": null,
+  "imports": [
+    "USER32.dll",
+    "SHELL32.dll",
+    "ole32.dll",
+    "ADVAPI32.dll",
+    "COMDLG32.dll",
+    "VERSION.dll",
+    "KERNEL32.dll"
+  ],
+  "assets": [
+    {
+      "path": "defaults/settings.json",
+      "length": 1258,
+      "sha256": "e6bddeb1136c10def5900872090ceaa7459e6db62bcd7f5277d7c7f064bd919b"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/build.id",
+      "length": 32,
+      "sha256": "50abcd13991ee5c40194f78964b26d231d330ba1bcec0c641345982c7ccfdc61"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/extension.cjs",
+      "length": 549349,
+      "sha256": "fc367dce191c39e7fc3560899e3b4be9314785be9ee378d7cab8695e0839083a"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/render-worker.cjs",
+      "length": 511199,
+      "sha256": "f170a93d0eb59cfa185d4435a8d60a36efe37cce4f27c65f348aa50fd21e163e"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/webview/code-dark.css",
+      "length": 2177,
+      "sha256": "603240e9a7c78cbb006986228155c433b14ac61236805eaa79bfeb96d3c73f75"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/webview/code-light.css",
+      "length": 2174,
+      "sha256": "4164771f545d87f697360d9b1fa176ce8759a9acf83f1c47212aa1c2d2e0d619"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/webview/main.js",
+      "length": 23920,
+      "sha256": "d3a884d10afb4ab9328a3724d4303a3bb2c28b174c7fb98d0eb2d79563956fbd"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/dist/webview/reader.css",
+      "length": 7981,
+      "sha256": "99369312c49cee24b234f789d4bf32183faa181cbffa44bfe1393b913abcfefc"
+    },
+    {
+      "path": "extensions/local-vscmdr.vscmdr-prototype-0.3.3/package.json",
+      "length": 5905,
+      "sha256": "87ae4638d32df104f808f70b3588a1cb2f9bb69b86dd979156729e9b06e2bb72"
+    },
+    {
+      "path": "THIRD-PARTY-NOTICES.txt",
+      "length": 47878,
+      "sha256": "69cb01e7a1d2f095fb185f634b809031d3c22e04de29543639aa87b232503e55"
+    },
+    {
+      "path": "USAGE.md",
+      "length": 10436,
+      "sha256": "d3df3e6046c733f8dd9abbe4993678e6c04b0b22bc8bc03cf7686b6530b564a3"
+    },
+    {
+      "path": "VscMdr.exe",
+      "length": 376320,
+      "sha256": "32674edfdd369b75b268ca2b94b8d3950d23bd353c0e0a5205f4ed6a84239848"
+    }
+  ]
+}

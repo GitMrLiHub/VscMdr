@@ -1,12 +1,12 @@
 {
   "name": "vscmdr-prototype",
-  "displayName": "VscMdr Prototype",
+  "displayName": "VscMdr",
   "description": "Open local Markdown in a dedicated read-only view.",
-  "version": "0.1.0",
+  "version": "0.3.7",
   "publisher": "local-vscmdr",
   "private": true,
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.148.0"
   },
   "main": "./dist/extension.cjs",
   "activationEvents": [
@@ -26,11 +26,59 @@
     "commands": [
       {
         "command": "vscmdr.open",
-        "title": "VscMdr: 打开 Markdown 文件"
+        "title": "VscMdr: 打开 Markdown 文件",
+        "icon": "$(folder-opened)"
       },
       {
         "command": "vscmdr.home",
-        "title": "VscMdr: 阅读起始页"
+        "title": "VscMdr: 阅读起始页",
+        "icon": "$(home)"
+      },
+      {
+        "command": "vscmdr.recent",
+        "title": "VscMdr: 最近阅读",
+        "icon": "$(history)"
+      },
+      {
+        "command": "vscmdr.settings",
+        "title": "VscMdr: 阅读设置",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "vscmdr.back",
+        "title": "VscMdr: 后退",
+        "icon": "$(arrow-left)",
+        "enablement": "vscmdr.canBack"
+      },
+      {
+        "command": "vscmdr.forward",
+        "title": "VscMdr: 前进",
+        "icon": "$(arrow-right)",
+        "enablement": "vscmdr.canForward"
+      },
+      {
+        "command": "vscmdr.restoreClosed",
+        "title": "VscMdr: 恢复最近关闭",
+        "icon": "$(discard)",
+        "enablement": "vscmdr.canRestore"
+      },
+      {
+        "command": "vscmdr.find",
+        "title": "VscMdr: 文档内查找",
+        "icon": "$(search)",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.registerDefault",
+        "title": "VscMdr: 设为默认打开方式…",
+        "icon": "$(link-external)",
+        "enablement": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.refresh",
+        "title": "VscMdr: 刷新文档",
+        "icon": "$(refresh)",
+        "enablement": "vscmdr.documentActive"
       }
     ],
     "customEditors": [
@@ -48,25 +96,123 @@
             "filenamePattern": "*.[mM][kK][dD]"
           }
         ],
-        "priority": "option"
+        "priority": "default"
       }
-    ]
+    ],
+    "keybindings": [
+      {
+        "command": "vscmdr.open",
+        "key": "ctrl+o",
+        "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.find",
+        "key": "ctrl+f",
+        "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.back",
+        "key": "alt+left",
+        "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.forward",
+        "key": "alt+right",
+        "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.restoreClosed",
+        "key": "ctrl+shift+t",
+        "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.refresh",
+        "key": "ctrl+r",
+        "when": "vscmdr.session"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "vscmdr.readingMenu",
+        "label": "VscMdr 阅读菜单",
+        "icon": "$(gear)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "vscmdr.open",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@10"
+        },
+        {
+          "command": "vscmdr.back",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@11"
+        },
+        {
+          "command": "vscmdr.forward",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@12"
+        },
+        {
+          "command": "vscmdr.find",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@13"
+        },
+        {
+          "command": "vscmdr.refresh",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@14"
+        },
+        {
+          "submenu": "vscmdr.readingMenu",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
+          "group": "navigation@20"
+        }
+      ],
+      "vscmdr.readingMenu": [
+        {
+          "command": "vscmdr.home",
+          "group": "1_reading@0"
+        },
+        {
+          "command": "vscmdr.recent",
+          "group": "1_reading@1"
+        },
+        {
+          "command": "vscmdr.restoreClosed",
+          "group": "1_reading@2"
+        },
+        {
+          "command": "vscmdr.settings",
+          "group": "1_reading@3"
+        },
+        {
+          "command": "vscmdr.registerDefault",
+          "when": "vscmdr.session",
+          "group": "2_system@0"
+        }
+      ]
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "docs:sync": "node scripts/sync-doc.mjs",
-    "docs:check": "node scripts/sync-doc.mjs --check",
     "build": "npm run typecheck && node scripts/build.mjs",
-    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs"
+    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs"
   },
   "dependencies": {
     "highlight.js": "11.12.0",
+    "iconv-lite": "0.7.3",
     "image-size": "2.1.0",
-    "markdown-it": "14.3.3"
+    "markdown-it": "14.3.3",
+    "markdown-it-task-lists": "2.1.1",
+    "sanitize-html": "2.18.2"
   },
   "devDependencies": {
     "@types/markdown-it": "14.2.0",
     "@types/node": "20.19.43",
+    "@types/sanitize-html": "2.16.2",
     "@types/vscode": "1.90.0",
     "esbuild": "0.28.2",
     "linkedom": "0.18.12",

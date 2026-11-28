@@ -1,0 +1,83 @@
+{
+  "date": "2026-11-28T04:58:17.980Z",
+  "platform": "win32",
+  "architecture": "x64",
+  "results": [
+    {
+      "name": "cold startup recovers a coordinator crash before extension registration",
+      "passed": true
+    },
+    {
+      "name": "self-contained EXE opens packaged extension and real readonly document",
+      "passed": true
+    },
+    {
+      "name": "parent-directory image really decodes under CSP",
+      "passed": true
+    },
+    {
+      "name": "outline filters with ancestors and folds actual tree",
+      "passed": true
+    },
+    {
+      "name": "visible-text find spans inline elements using actual browser ranges",
+      "passed": true
+    },
+    {
+      "name": "reading preferences affect real CSS and survive coordinator broadcast",
+      "passed": true
+    },
+    {
+      "name": "reading and changing preferences leave document bytes and source directory unchanged",
+      "passed": true
+    },
+    {
+      "name": "atomic external save refreshes outline and active find together",
+      "passed": true
+    },
+    {
+      "name": "same names at distinct paths remain distinct readonly readers",
+      "passed": true
+    },
+    {
+      "name": "cross-document navigation has usable back and forward",
+      "passed": true
+    },
+    {
+      "name": "explicit new reading window and global reuse",
+      "passed": true
+    },
+    {
+      "name": "hard-link alias reuses its actual file owner",
+      "passed": true
+    },
+    {
+      "name": "ordinary reading did not write source bytes before explicit external save",
+      "passed": true
+    },
+    {
+      "name": "live windows reconnect after an actual coordinator crash without duplicate readers",
+      "passed": true
+    },
+    {
+      "name": "GBK recovery selection renders Chinese and keeps the original bytes",
+      "passed": true
+    },
+    {
+      "name": "source deletion preserves a marked snapshot and reappearance refreshes it",
+      "passed": true
+    },
+    {
+      "name": "a real one MiB document renders through bounded fragments",
+      "passed": true
+    },
+    {
+      "name": "closing and reopening a real tab restores its persisted reading position",
+      "passed": true
+    },
+    {
+      "name": "restart is empty and persists reading preferences and recent list",
+      "passed": true
+    }
+  ]
+}

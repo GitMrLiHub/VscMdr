@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-28T04:58:17.981Z",
+  "samples": [
+    {
+      "sample": "files/a/README.md",
+      "before": "710a94f75c849759b3995f58951679eca39371946bfc52c76b9a732c23fc1e34",
+      "after": "710a94f75c849759b3995f58951679eca39371946bfc52c76b9a732c23fc1e34",
+      "unchanged": true
+    },
+    {
+      "sample": "files/images/image.png",
+      "before": "b8457d3651eb4d7466b33388ec3963bb37d410c84dc064f6ddfc4a7c7ccc900d",
+      "after": "b8457d3651eb4d7466b33388ec3963bb37d410c84dc064f6ddfc4a7c7ccc900d",
+      "unchanged": true
+    },
+    {
+      "sample": "files directory",
+      "unchanged": true,
+      "entries": [
+        "a",
+        "a\\README.md",
+        "b",
+        "b\\README.md",
+        "images",
+        "images\\image.png"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-28",
+  "version": "0.3.3",
+  "code": "<REPO>\\prototype\\.audit\\runtime-e7f9749b38344abd9bb0121120bd81cf\\Code.exe",
+  "results": [
+    {
+      "name": "0.3.1 reproduces the complete old page toolbar and saves a reading preference",
+      "passed": true
+    },
+    {
+      "name": "unfixed 0.3.2 upgrade demonstrates that the old registered extension still renders its toolbar",
+      "passed": true
+    },
+    {
+      "name": "fixed upgrade registers the current extension and preserves reading preferences",
+      "passed": true
+    },
+    {
+      "name": "the entire old page toolbar is absent while the Markdown heading is preserved",
+      "passed": true
+    },
+    {
+      "name": "native titlebar actions and the reading menu remain usable without a page header",
+      "passed": true
+    },
+    {
+      "name": "restart keeps the header hidden on the empty reading home",
+      "passed": true
+    },
+    {
+      "name": "a fresh data directory opens README without the old page toolbar",
+      "passed": true
+    },
+    {
+      "name": "reading and upgrading never modify the Markdown source",
+      "passed": true
+    }
+  ]
+}

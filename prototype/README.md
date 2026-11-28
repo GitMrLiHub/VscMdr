@@ -1,56 +1,54 @@
-# VscMdr P0 原型
+# VscMdr 阅读扩展 0.3.7
 
-本原型验证“选择真实本地 Markdown 文件并显示只读正文”的完整链路。配套方案见 [原型开发编码方案](../VscMdr_原型开发编码方案_v0.1.md)，本轮问题及遗漏见 [编码核查报告](../VscMdr_原型编码核查报告_v0.1.md)。
+本目录包含单窗口 Markdown 只读扩展和阅读页面。Windows 入口由上级 `launcher` 的原生 EXE 提供，运行方法见 [使用说明](../USAGE.md)。
 
-已提供本地文件选择、UTF-8 和 BOM、基础 Markdown、表格、代码高亮和复制、基础标题大纲、文档及章节链接、单窗口内规范路径复用、手动刷新，以及受限的本地栅格图片读取。原文和资源均不写回。
+保留大纲、查找、导航、位置记忆、偏好、最近阅读、编码恢复和自动刷新。公式、Mermaid 渲染暂缓；Host、命名管道、SQLite、专用拖放和跨窗口协调已移除。
 
-## 构建与运行
+0.3.2 使用 `editor/title` 菜单贡献和 `workbench.editor.editorActionsLocation: "titleBar"` 将操作放到 VS Code 窗口标题栏。正文不再包含重复的操作条；设置和最近记录通过原生阅读菜单进入。实现与验证见 [标题栏整合说明](../docs/VscMdr_原标题栏整合说明_v0.3.2.md)。
 
-在本目录执行：
+0.3.3 修复已有 profile 的扩展登记仍指向 0.3.1、导致旧正文工具栏继续出现的问题。启动器在更新时备份旧扩展登记，由 VS Code 重建登记；沿用原阅读偏好。回归方法为 `node tests/header.cjs`。
+
+0.3.4 将标题栏“阅读菜单”的书本图标改为三横线菜单图标。只调整图标，不变更阅读设置的配置版本。
+
+0.3.5 内置官方简体中文语言包并默认以 `zh-cn` 启动。`language-updates.ts` 在专用环境内定期调用 VS Code 安装命令，仅检查中文语言包；成功间隔 24 小时，失败约 1 小时后重试。全局扩展自动更新及 VS Code 更新仍关闭。默认布局配置版本保持 0.3.3，避免为语言功能重置阅读布局。
+
+0.3.6 将阅读菜单改为齿轮图标，并修复打开请求竞争、大纲宽度、查找定位、资源告警、损坏中文缓存及状态容量等问题，详见 [代码审查与修复报告](../docs/VscMdr_代码审查与修复报告_v0.3.6.md)。
+
+0.3.7 在齿轮菜单加入“设为默认打开方式…”。`system-integration.ts` 使用当前启动器和数据目录调用 `--set-default`；原生入口登记当前用户的默认应用能力并打开 Windows 设置，由系统完成最终选择。注册表隔离回归可运行 `scripts/build-launcher.ps1 -TestRegistration`。
+
+## 构建和启动
+
+在仓库根目录执行：
 
 ~~~powershell
-npm ci
-npm run build
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/start.ps1 -CodePath 'C:/实际安装目录/Microsoft VS Code/Code.exe'
+npm --prefix prototype ci
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Zip
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File prototype/scripts/start.ps1 -CodePath 'C:/实际目录/Microsoft VS Code/Code.exe' -FilePath './README.md'
 ~~~
 
-也可在启动时直接指定一篇文档：
-
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/start.ps1 -CodePath 'C:/实际安装目录/Microsoft VS Code/Code.exe' -FilePath './examples/docs/演示 文档.md'
-~~~
-
-路径示例需替换为本机实际安装位置。执行策略参数只作用于本次 PowerShell 进程。脚本可探测标准 User 或 System 安装，未找到时必须指定；最低版本检查为 1.90.0，实测版本见下文。它为每次运行生成独立会话目录，清理从调用终端继承的 VSCODE_* 环境变量；开发扩展只从当前原型目录加载。
-
-所选 Code.exe 旁存在便携版 data 目录时，脚本会拒绝启动，因为该目录会覆盖隔离参数。请使用不带 data 的独立 VS Code 程序副本或常规安装；不要移动或删除日常便携版的 data。当前 P0 不自动准备程序副本。
-
-打开后点击“打开 Markdown”。也可以在该专用窗口中运行命令“VscMdr: 打开 Markdown 文件”。不要求先打开文件夹或项目。Node.js 和 npm 仅用于开发构建，正式 Host 与安装方案见主开发大纲。
+开发入口也通过同一个原生启动器运行，默认把 profile 放在项目根目录的 `data` 中，可用 `-DataDirectory` 调整。支持便携 VS Code，子进程的便携根目录由启动器显式指定。修改代码后重新打包，关闭旧阅读窗口再启动，避免覆盖已经加载的扩展。
 
 ## 验证
 
+先构建发行包，再执行：
+
 ~~~powershell
-npm test
+npm --prefix prototype test
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-launcher.ps1 -TestRegistration
+$env:VSCMDR_TEST_CODE = 'C:/实际目录/Microsoft VS Code/Code.exe'
+node tests/slim.cjs
 ~~~
 
-当前 53 项通过：核心 26 项、模拟扩展宿主 14 项、DOM 交互 8 项、Windows 启动脚本 5 项。测试覆盖真实文件、旧快照、并发打开、版本淘汰、资源预算、线程终止、启动参数和只读哈希。
+单元检查包含模拟 VS Code、真实文件、Worker、DOM 和原生入口拒绝场景；实机检查通过真实 Chromium 页面验证运行行为。不要把两种结果混为全部平台兼容性。
 
-另在 Windows 的真实 VS Code 1.148.0、宿主 Node 24.22.1 中通过 6 项集成检查，记录见 [集成结果](verification/vscode-integration.json)。实际页面回传了 DOM 渲染完成，示例包含 6 个标题、1 个代码块、1 个已读取本地图片资源。图片视觉效果、鼠标交互和系统剪贴板仍需人工验收。
+## 源码入口
 
-重跑真实宿主检查时，在上述启动命令末尾增加 `-IntegrationTest`。该开关要求演示文档参数，使用独立测试会话，打印 integration-result.json 路径，并在测试结束后退出测试窗口。该检查不会由 npm test 自动启动。诊断导出仅在扩展开发或测试模式下启用。
+- [bootstrap.ts](src/bootstrap.ts)：只读 Provider、命令、专用环境识别。
+- [reader-provider.ts](src/reader-provider.ts)：同窗文件路由、页面、刷新、资源与历史。
+- [reading-state.ts](src/reading-state.ts)：VS Code globalState 中的有界阅读状态。
+- [files.ts](src/files.ts)：本地路径、编码、有界读取和图片检查。
+- [rendering/pipeline.ts](src/rendering/pipeline.ts)：Markdown、清洗、标题和稳定块映射。
+- [ui](src/ui/)：页面、大纲、查找、设置和位置恢复。
+- [profile-defaults.json](profile-defaults.json)：专用工作台默认值。
 
-方案源码附录可通过 `npm run docs:sync` 更新，再运行 `npm run docs:check` 检查。
-
-## 原型范围
-
-- 文档上限 2 MiB，单行上限 65,536 个 JavaScript 字符长度单位。
-- 单图上限 2 MiB，图片总量上限 8 MiB；只加载本地 PNG、JPEG、GIF、WebP、BMP。
-- 单图任一边不超过 8,192 像素，画布不超过 1,600 万像素；每次渲染的引用画布合计不超过 3,200 万像素。该限额不统计动画的所有帧。
-- 解析 token 上限 50,000，标题上限 2,000，工作线程 3 秒超时并设置独立 JS 堆限额。
-- 本地文档不自动读取 UNC 图片；位于 UNC 的文档只自动读取同一服务器与共享中的图片。未实际挂载 UNC 验证。
-- 原始 HTML 以文字显示；远程图片和 SVG 暂不加载。
-- 当前仅复用单窗口内规范路径；没有跨窗口全局去重或 C# Host。
-- 未实现数学公式、Mermaid 图形、完整任务列表、专用查找、阅读状态持久化、拖放文件打开、文件关联及外部自动刷新。完整首版仍须实现这些必需能力。
-- 当前大纲支持层级缩进、点击和滚动高亮，折叠、过滤和宽度设置留在后续编码阶段。
-- 专用会话目录位于本地应用数据目录的 VscMdr/prototype 中，P0 不自动回收旧会话。正式版应采用有界状态和缓存管理。
-
-P0 的构建与核心测试结果不能替代完整首版验收，也不代表已验证所有 VS Code 版本。
+旧原型文档的源码附录作为历史快照保留，停止全量同步。当前实现与证据见 [轻量封装编码与验证报告](../docs/VscMdr_轻量封装编码与验证报告_v0.3.md)。

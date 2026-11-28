@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-28",
+  "version": "0.3.1",
+  "sourceCode": "<REPO>\\prototype\\.audit\\runtime-e7f9749b38344abd9bb0121120bd81cf\\Code.exe",
+  "results": [
+    {
+      "name": "control proves adjacent portable data overrides ordinary CLI directory options",
+      "passed": true
+    },
+    {
+      "name": "--data-dir redirects an actual portable build into the selected Unicode project directory",
+      "passed": true
+    },
+    {
+      "name": "custom directory keeps reading preferences and recent files across restart",
+      "passed": true
+    },
+    {
+      "name": "original adjacent data remains byte-for-byte unchanged during isolated launches",
+      "passed": true
+    },
+    {
+      "name": "legacy VscMdr code-user-data is migrated without overwriting user settings",
+      "passed": true
+    },
+    {
+      "name": "actual 0.3.0 reading preferences survive upgrade to redirected portable data",
+      "passed": true
+    }
+  ]
+}

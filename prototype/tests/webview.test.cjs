@@ -12,21 +12,27 @@ async function page(t, home = false) {
   const panel = host.panels[0];
   const html = panel.webview.html.replace('data-home="true"', 'data-home="' + home + '"');
   const { window, document } = parseHTML(html);
+  Object.defineProperty(Object.getPrototypeOf(document.getElementById('encoding')), 'value', {
+    configurable: true,
+    get() { return this.querySelector('option[selected]')?.value ?? this.querySelector('option')?.value ?? ''; },
+    set(value) { for (const option of this.querySelectorAll('option')) { if (option.value === value) option.setAttribute('selected', ''); else option.removeAttribute('selected'); } }
+  });
   const frames = [];
   const sent = [];
   let acquisitions = 0;
   const body = document.getElementById('document');
   Object.defineProperties(body, {
     scrollHeight: { get: () => 3000 },
-    clientHeight: { get: () => 1000 }
+    clientHeight: { get: () => 1000, configurable: true }
   });
   body.scrollTop = 0;
-  window.HTMLElement.prototype.scrollIntoView = function() { body.scrollTop = 800; };
+  window.HTMLElement.prototype.scrollIntoView = function() { if (this.closest('#document')) body.scrollTop = 800; };
   const timers = new Set();
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
   const script = await fs.readFile(path.join(projectRoot, 'dist/webview/main.js'), 'utf8');
   vm.runInNewContext(script, {
     document, window, console, Element: window.Element, HTMLElement: window.HTMLElement,
+    HTMLInputElement: window.HTMLInputElement, HTMLSelectElement: window.HTMLSelectElement,
     // Layout and theme mutation delivery are browser concerns; use an explicit observer stub.
     MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: callback => { frames.push(callback); return frames.length; },
@@ -59,14 +65,16 @@ test('reader acquires the API once and only emits indexed host actions', async t
   const ui = await page(t);
   assert.equal(ui.acquisitions, 1);
   assert.equal(ui.sent[0].type, 'ready');
+  const identity = { pageId: ui.sent[0].pageId, pageStartedAt: ui.sent[0].pageStartedAt };
+  assert.equal(identity.pageId, ui.document.body.dataset.pageId); assert(Number.isFinite(identity.pageStartedAt));
   ui.send({ type: 'render', payload: payload() });
   ui.flush();
   ui.document.querySelector('a[data-link-id]').click();
   ui.document.querySelector('button[data-copy-id]').click();
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.sent.slice(1))), [
-    { type: 'rendered', version: 1, token: ui.token },
-    { type: 'link', version: 1, index: 0, token: ui.token },
-    { type: 'copy', version: 1, index: 0, token: ui.token }
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.sent.filter(message => ['rendered', 'link', 'copy'].includes(message.type)))), [
+    { type: 'rendered', version: 1, token: ui.token, ...identity },
+    { type: 'link', version: 1, index: 0, token: ui.token, ...identity },
+    { type: 'copy', version: 1, index: 0, token: ui.token, ...identity }
   ]);
 });
 
@@ -137,16 +145,83 @@ test('refresh preserves progress and outline titles are inserted as plain text',
   assert.match(ui.document.getElementById('outline').textContent, /<img src=x/);
 });
 
+test('user scrolling before the render frame cancels delayed position restoration', async t => {
+  const view = await page(t);
+  view.send({ type: 'render', payload: { ...payload(), position: { sequence: 1, progressRatio: 0.1, blockOffsetRatio: 0 } } });
+  view.body.dispatchEvent(new view.window.Event('wheel'));
+  view.body.scrollTop = 900; view.flush();
+  assert.equal(view.body.scrollTop, 900);
+  assert(view.sent.some(message => message.type === 'position' && message.position.progressRatio === 0.45));
+});
+
+test('a scroll that ends inside the throttle interval still saves the final position', async t => {
+  const view = await page(t); view.send({ type: 'render', payload: payload() }); view.flush();
+  view.body.dispatchEvent(new view.window.Event('wheel'));
+  view.body.scrollTop = 100; view.body.dispatchEvent(new view.window.Event('scroll'));
+  view.body.scrollTop = 500; view.body.dispatchEvent(new view.window.Event('scroll'));
+  await new Promise(resolve => setTimeout(resolve, 280));
+  const position = view.sent.findLast(message => message.type === 'position');
+  assert.equal(position.position.progressRatio, 0.25);
+});
+
+test('inactive pages cannot overwrite the last visible reading position on blur', async t => {
+  const view = await page(t); view.send({ type: 'render', payload: payload() }); view.flush(); view.sent.length = 0;
+  view.send({ type: 'viewState', active: false }); view.body.scrollTop = 0;
+  view.window.dispatchEvent(new view.window.Event('blur'));
+  assert.equal(view.sent.filter(message => message.type === 'position').length, 0);
+});
+
+test('zero-height layout during teardown is not saved as a top-of-document position', async t => {
+  const view = await page(t); view.send({ type: 'render', payload: payload() }); view.flush(); view.sent.length = 0;
+  Object.defineProperty(view.body, 'clientHeight', { value: 0, configurable: true });
+  view.window.dispatchEvent(new view.window.Event('blur'));
+  assert.equal(view.sent.filter(message => message.type === 'position').length, 0);
+});
+
 test('home exposes open and rejects page drag-and-drop without requesting a file path', async t => {
   const ui = await page(t, true);
-  assert.equal(ui.sent.length, 0);
-  assert.equal(ui.document.getElementById('refresh').hidden, true);
+  assert.equal(ui.sent[0].type, 'ready');
+  assert.equal(ui.document.getElementById('refresh'), null);
+  assert.equal(ui.document.querySelector('header'), null);
   const drop = new ui.window.Event('drop', { bubbles: true, cancelable: true });
   ui.document.dispatchEvent(drop);
   assert.equal(drop.defaultPrevented, true);
-  assert.equal(ui.sent.length, 0);
+  assert.equal(ui.sent.length, 1);
   ui.document.getElementById('open').click();
-  assert.equal(ui.sent[0].type, 'open');
+  assert.equal(ui.sent[1].type, 'open');
   assert.match(ui.html, /connect-src 'none'/);
   assert.doesNotMatch(ui.html, /unsafe-inline|unsafe-eval/);
+});
+
+test('clicking the outline divider preserves the saved width and cancelling a drag restores it', async t => {
+  const ui = await page(t), defaults = require('../dist/core.cjs').defaults;
+  ui.send({ type: 'bootstrap', state: { preferences: { ...defaults, outlineWidthPx: 360 }, preferencesRevision: 2, recent: [], closed: [] } });
+  const splitter = ui.document.getElementById('splitter'); ui.sent.length = 0;
+  splitter.dispatchEvent(new ui.window.Event('pointerdown')); splitter.dispatchEvent(new ui.window.Event('pointerup'));
+  assert.equal(ui.sent.find(message => message.type === 'preferences').patch.outlineWidthPx, 360);
+  ui.sent.length = 0; splitter.dispatchEvent(new ui.window.Event('pointerdown'));
+  const move = new ui.window.Event('pointermove'); move.clientX = 420; splitter.dispatchEvent(move);
+  splitter.dispatchEvent(new ui.window.Event('pointercancel')); splitter.dispatchEvent(new ui.window.Event('pointerup'));
+  assert.equal(ui.sent.length, 0);
+  assert.equal(ui.document.documentElement.style.getPropertyValue('--outline-width'), '360px');
+});
+
+test('image warnings arriving before staged DOM completion remain visible', async t => {
+  const ui = await page(t), data = { ...payload(), html: '', fragments: ['<h1>Document</h1><img data-resource-id="0">'],
+    images: [{ id: 0, href: 'missing.png' }], resourcesPending: true };
+  ui.send({ type: 'render', payload: data });
+  ui.send({ type: 'resource', version: 1, index: 0, error: 'Missing image' });
+  ui.send({ type: 'resourcesDone', version: 1, warnings: ['图片未加载：Missing image'] });
+  ui.flush(); ui.flush();
+  assert.match(ui.document.getElementById('notice').textContent, /Missing image/);
+});
+
+test('clearing a search at the final async scan boundary cannot revive old matches', async t => {
+  const ui = await page(t);
+  ui.send({ type: 'render', payload: { ...payload(), html: '<p>needle</p>'.repeat(500), headings: [] } }); ui.flush();
+  const query = ui.document.getElementById('query'); query.value = 'needle'; query.dispatchEvent(new ui.window.Event('input'));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  ui.send({ type: 'viewState', active: false }); ui.flush(); await new Promise(resolve => setImmediate(resolve));
+  ui.document.getElementById('find-next').click();
+  assert.equal(query.value, ''); assert.equal(ui.document.getElementById('find-count').textContent, '');
 });

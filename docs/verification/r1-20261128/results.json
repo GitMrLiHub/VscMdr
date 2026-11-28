@@ -1,0 +1,183 @@
+{
+  "version": "0.2.0",
+  "generatedAt": "2026-11-28T05:00:41.174Z",
+  "extensionTests": {
+    "passed": 73,
+    "failed": 0,
+    "log": "extension-tests.txt"
+  },
+  "hostProtocol": {
+    "passed": 1,
+    "failed": 0,
+    "log": "host-tests.txt"
+  },
+  "realWindowChecks": {
+    "date": "2026-11-28T04:58:17.980Z",
+    "platform": "win32",
+    "architecture": "x64",
+    "results": [
+      {
+        "name": "cold startup recovers a coordinator crash before extension registration",
+        "passed": true
+      },
+      {
+        "name": "self-contained EXE opens packaged extension and real readonly document",
+        "passed": true
+      },
+      {
+        "name": "parent-directory image really decodes under CSP",
+        "passed": true
+      },
+      {
+        "name": "outline filters with ancestors and folds actual tree",
+        "passed": true
+      },
+      {
+        "name": "visible-text find spans inline elements using actual browser ranges",
+        "passed": true
+      },
+      {
+        "name": "reading preferences affect real CSS and survive coordinator broadcast",
+        "passed": true
+      },
+      {
+        "name": "reading and changing preferences leave document bytes and source directory unchanged",
+        "passed": true
+      },
+      {
+        "name": "atomic external save refreshes outline and active find together",
+        "passed": true
+      },
+      {
+        "name": "same names at distinct paths remain distinct readonly readers",
+        "passed": true
+      },
+      {
+        "name": "cross-document navigation has usable back and forward",
+        "passed": true
+      },
+      {
+        "name": "explicit new reading window and global reuse",
+        "passed": true
+      },
+      {
+        "name": "hard-link alias reuses its actual file owner",
+        "passed": true
+      },
+      {
+        "name": "ordinary reading did not write source bytes before explicit external save",
+        "passed": true
+      },
+      {
+        "name": "live windows reconnect after an actual coordinator crash without duplicate readers",
+        "passed": true
+      },
+      {
+        "name": "GBK recovery selection renders Chinese and keeps the original bytes",
+        "passed": true
+      },
+      {
+        "name": "source deletion preserves a marked snapshot and reappearance refreshes it",
+        "passed": true
+      },
+      {
+        "name": "a real one MiB document renders through bounded fragments",
+        "passed": true
+      },
+      {
+        "name": "closing and reopening a real tab restores its persisted reading position",
+        "passed": true
+      },
+      {
+        "name": "restart is empty and persists reading preferences and recent list",
+        "passed": true
+      }
+    ]
+  },
+  "normalGui": {
+    "normalGuiLaunch": true,
+    "exitCode": 0,
+    "document": "README.md",
+    "renderedTitle": "VscMdr",
+    "beforeSha256": "6a7a4120222d5bed240c4371a274778c8da2ae5eaca966cc02b2624f04196043",
+    "afterSha256": "6a7a4120222d5bed240c4371a274778c8da2ae5eaca966cc02b2624f04196043",
+    "sourceUnchanged": true
+  },
+  "readonly": {
+    "date": "2026-11-28T04:58:17.981Z",
+    "samples": [
+      {
+        "sample": "files/a/README.md",
+        "before": "710a94f75c849759b3995f58951679eca39371946bfc52c76b9a732c23fc1e34",
+        "after": "710a94f75c849759b3995f58951679eca39371946bfc52c76b9a732c23fc1e34",
+        "unchanged": true
+      },
+      {
+        "sample": "files/images/image.png",
+        "before": "b8457d3651eb4d7466b33388ec3963bb37d410c84dc064f6ddfc4a7c7ccc900d",
+        "after": "b8457d3651eb4d7466b33388ec3963bb37d410c84dc064f6ddfc4a7c7ccc900d",
+        "unchanged": true
+      },
+      {
+        "sample": "files directory",
+        "unchanged": true,
+        "entries": [
+          "a",
+          "a\\README.md",
+          "b",
+          "b\\README.md",
+          "images",
+          "images\\image.png"
+        ]
+      }
+    ]
+  },
+  "position": {
+    "expected": {
+      "block": "a3c6f28378916f53-0",
+      "line": "15",
+      "scrollTop": 1200,
+      "width": 890,
+      "height": 628,
+      "font": "20px"
+    },
+    "actual": {
+      "block": "a3c6f28378916f53-0",
+      "line": "15",
+      "scrollTop": 1200,
+      "width": 890,
+      "height": 628,
+      "font": "20px"
+    },
+    "closed": {
+      "recordId": 1,
+      "documentId": "fcd5b3b670d442e58d809db62c3bf560",
+      "path": "<REPO>\\.tools\\standalone-22d15dba-b69a-44d1-845c-469e03aa3050\\files\\a\\README.md",
+      "position": {
+        "sequence": 7,
+        "progressRatio": 0.04624455663031331,
+        "blockOffsetRatio": 0.8925892857142858,
+        "blockId": "a3c6f28378916f53-0",
+        "blockOrdinal": 6,
+        "sourceLine": 15,
+        "headingId": "section-0",
+        "headingText": "Section 0",
+        "textAfter": "Text for reading position 0. Text for reading position 0. Text f",
+        "textBefore": "Section 0"
+      }
+    },
+    "sameContentAnchor": true
+  },
+  "artifacts": {
+    "version": "0.2.0",
+    "minimumCode": "1.148.0",
+    "checkedAssets": 287,
+    "bytes": 127330288,
+    "allAssetHashesMatch": true,
+    "zipBytes": 51669730,
+    "zipSha256": "ea83dc76701412d8d9cf4254620d95730205d9b80c0f8e6398f47c56920c2e78",
+    "executableSha256": "3a281beb89261057dc96f6cdab0888e9008970ebe5afc4168f1a81c456dcb52b"
+  },
+  "unverified": "limitations.md",
+  "all32AcceptanceScenariosClaimed": false
+}

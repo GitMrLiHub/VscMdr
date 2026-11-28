@@ -1,0 +1,8 @@
+{
+  "command": "npm --prefix prototype test",
+  "tests": 96,
+  "pass": 95,
+  "fail": 0,
+  "skipped": 1,
+  "skipReason": "Windows file symlink creation requires a system privilege unavailable on this machine."
+}

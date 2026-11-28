@@ -1,0 +1,26 @@
+{
+  "version": "0.3.5",
+  "code": "<REPO>\\prototype\\.audit\\runtime-e7f9749b38344abd9bb0121120bd81cf\\Code.exe",
+  "results": [
+    {
+      "name": "a fresh Unicode data directory displays Simplified Chinese on its first launch",
+      "passed": true
+    },
+    {
+      "name": "Chinese reading controls work while global extension and VS Code updates remain disabled",
+      "passed": true
+    },
+    {
+      "name": "hot opens reuse the existing Chinese catalog without requesting a restart",
+      "passed": true
+    },
+    {
+      "name": "an app redeployment preserves a newer installed language pack and its catalog",
+      "passed": true
+    },
+    {
+      "name": "localization and reading never modify the Markdown source",
+      "passed": true
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "version": "0.3.6",
+  "date": "2026-11-28",
+  "unit": {
+    "command": "npm --prefix prototype test",
+    "tests": 96,
+    "pass": 95,
+    "fail": 0,
+    "skipped": 1,
+    "skipReason": "Windows file symlink creation requires a system privilege unavailable on this machine."
+  },
+  "gui": [
+    {
+      "file": "slim/results.json",
+      "passed": 17,
+      "failed": 0
+    },
+    {
+      "file": "locale/results.json",
+      "passed": 8,
+      "failed": 0
+    },
+    {
+      "file": "portable/portable-results.json",
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "file": "header/results.json",
+      "passed": 8,
+      "failed": 0
+    }
+  ],
+  "guiPassed": 39,
+  "knownDependencyVulnerabilities": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "releaseFiles": 117,
+  "zipVerified": true,
+  "artifacts": [
+    {
+      "path": "dist/VscMdr-0.3.6-win-x64.zip",
+      "length": 1305526,
+      "sha256": "5285f56732c815b755d5c9834bf48ca7e8e00f14d3f9945855b02f67413671e1"
+    },
+    {
+      "path": "dist/VscMdr-0.3.6-win-x64/VscMdr.exe",
+      "length": 391168,
+      "sha256": "611d61093a9d5723e7fab4244effacc57f6bd907dc77832bd2004cbecbe765dd"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { copyFile, mkdir } from 'node:fs/promises';
 
+const release = process.argv.includes('--release');
 await mkdir('dist/webview', { recursive: true });
 await build({
   entryPoints: { extension: 'src/extension.ts', 'render-worker': 'src/render-worker.ts', core: 'src/core.ts' },
@@ -9,9 +10,10 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  target: 'node18',
+  target: 'node22.12',
   external: ['vscode'],
-  sourcemap: true
+  sourcemap: !release,
+  minify: release
 });
 await build({
   entryPoints: ['src/webview.ts'],
@@ -19,7 +21,8 @@ await build({
   bundle: true,
   platform: 'browser',
   format: 'iife',
-  target: 'es2022'
+  target: 'es2022',
+  minify: release
 });
 await copyFile('media/reader.css', 'dist/webview/reader.css');
 await copyFile('node_modules/highlight.js/styles/github-dark.css', 'dist/webview/code-dark.css');

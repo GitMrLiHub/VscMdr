@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const Module = require('node:module');
 const { pathToFileURL } = require('node:url');
+const { randomUUID } = require('node:crypto');
 
 const projectRoot = path.resolve(__dirname, '..');
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -27,21 +28,31 @@ function emitter() {
 async function createHost(t, options = {}) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'vscmdr-host-test-'));
   const commands = new Map();
+  const contexts = new Map();
+  const dialogs = [];
   const panels = [];
+  const revealed = [];
   const errors = [];
   const warnings = [];
   const log = [];
   const copied = [];
   const external = [];
   const updates = [];
+  const launches = [];
+  const information = [];
   let provider;
   let openCalls = 0;
-  const envNames = ['VSCMDR_P0', 'VSCMDR_P0_FILE', 'VSCMDR_P0_SESSION'];
+  const envNames = ['VSCMDR_TEST_MODE', 'VSCMDR_TEST_ROOT', 'VSCMDR_PROFILE_ROOT', 'VSCMDR_LAUNCHER_PATH'];
   const oldEnv = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
   for (const name of envNames) delete process.env[name];
   if (options.prototype) {
-    process.env.VSCMDR_P0 = '1';
-    process.env.VSCMDR_P0_SESSION = folder;
+    process.env.VSCMDR_TEST_MODE = '1';
+    process.env.VSCMDR_TEST_ROOT = folder;
+    if (!options.missingLauncher) {
+      const launcher = path.join(folder, '安装 目录', 'VscMdr.exe');
+      await fs.mkdir(path.dirname(launcher), {recursive:true}); await fs.writeFile(launcher, 'test launcher');
+      process.env.VSCMDR_LAUNCHER_PATH = launcher;
+    }
   }
 
   class Uri {
@@ -52,12 +63,12 @@ async function createHost(t, options = {}) {
     toString() { return this.href ?? pathToFileURL(this.fsPath).href; }
   }
 
-  function panel(viewType, title) {
+  function panel(viewType, title, active = true) {
     const received = emitter();
     const disposed = emitter();
     const changed = emitter();
     const item = {
-      viewType, title, visible: true, disposed: false, reveals: 0,
+      viewType, title, visible: true, active, disposed: false, reveals: 0, pageId: randomUUID(), pageStartedAt: Date.now(),
       webview: {
         options: {}, html: '', cspSource: 'https://vscode-resource.test', posted: [],
         asWebviewUri: uri => uri,
@@ -70,8 +81,9 @@ async function createHost(t, options = {}) {
       },
       onDidDispose: disposed.event,
       onDidChangeViewState: changed.event,
-      reveal() { this.reveals++; this.visible = true; changed.fire({ webviewPanel: this }); },
-      receive(message) { received.fire({ token: this.token, ...message }); },
+      reveal() { revealed.push(this.title); this.reveals++; this.visible = true; this.active = true; changed.fire({ webviewPanel: this }); },
+      changeState(state) { Object.assign(this, state); changed.fire({ webviewPanel: this }); },
+      receive(message) { received.fire({ token: this.token, pageId: this.pageId, pageStartedAt: this.pageStartedAt, ...message }); },
       dispose() { if (!this.disposed) { this.disposed = true; disposed.fire(); } },
       get token() { return /data-token="([a-f0-9]+)"/.exec(this.webview.html)?.[1]; }
     };
@@ -79,7 +91,7 @@ async function createHost(t, options = {}) {
     return item;
   }
 
-  const values = new Map();
+  const values = new Map([['profileDefaultsVersion','0.3.3']]);
   const context = {
     subscriptions: [], extensionPath: projectRoot, extensionUri: Uri.file(projectRoot),
     globalStorageUri: Uri.file(options.ordinaryStorage ? path.join(folder, 'ordinary', 'globalStorage') : path.join(folder, 'user-data', 'User', 'globalStorage', 'local-vscmdr.vscmdr-prototype')),
@@ -103,20 +115,22 @@ async function createHost(t, options = {}) {
     },
     commands: {
       registerCommand(name, fn) { commands.set(name, fn); return { dispose: () => commands.delete(name) }; },
-      async executeCommand(name, uri, viewType) {
-        assert.equal(name, 'vscode.openWith');
+      async executeCommand(name, uri, viewType, openOptions) {
+        if (name === 'setContext') { contexts.set(uri, viewType); return; }
+        if (name !== 'vscode.openWith') return;
         assert.equal(viewType, 'vscmdr.reader');
         openCalls++;
-        await options.beforeOpen?.();
+        await options.beforeOpen?.(uri);
         const document = await provider.openCustomDocument(uri, {}, { isCancellationRequested: false });
-        await provider.resolveCustomEditor(document, panel(viewType, path.basename(uri.fsPath)), { isCancellationRequested: false });
+        await provider.resolveCustomEditor(document, panel(viewType, path.basename(uri.fsPath), !openOptions?.preserveFocus), { isCancellationRequested: false });
       }
     },
     window: {
       createOutputChannel() { return { appendLine: text => log.push(text), dispose() {} }; },
       showErrorMessage: async text => { errors.push(text); },
       showWarningMessage: async text => { warnings.push(text); },
-      showOpenDialog: async () => options.selection?.map(Uri.file),
+      showInformationMessage: async text => { information.push(text); },
+      showOpenDialog: async settings => { dialogs.push(settings); return options.selection?.map(Uri.file); },
       registerCustomEditorProvider(viewType, value) {
         assert.equal(viewType, 'vscmdr.reader'); provider = value;
         return { dispose() {} };
@@ -129,10 +143,15 @@ async function createHost(t, options = {}) {
   extension.filename = file;
   extension.paths = Module._nodeModulePaths(projectRoot);
   const localRequire = Module.createRequire(file);
-  extension.require = name => name === 'vscode' ? mock : localRequire(name);
+  extension.require = name => name === 'vscode' ? mock : name === 'node:child_process' ? {execFile(file, args, settings, callback) {
+    launches.push({file,args,settings});
+    queueMicrotask(() => callback(options.rejectLauncher ? new Error('launcher failed') : null, '', options.rejectLauncher ?? ''));
+  }} : name === 'node:fs' && options.disableWatch
+    ? { ...localRequire(name), watch() { throw new Error('watch unavailable'); } } : localRequire(name);
   extension._compile(await fs.readFile(file, 'utf8'), file);
   t.after(async () => {
     for (const subscription of [...context.subscriptions].reverse()) subscription.dispose();
+    await extension.exports.deactivate?.();
     for (const name of envNames) {
       if (oldEnv[name] === undefined) delete process.env[name];
       else process.env[name] = oldEnv[name];
@@ -144,7 +163,7 @@ async function createHost(t, options = {}) {
   });
   await extension.exports.activate(context);
   return {
-    folder, context, commands, panels, errors, warnings, log, copied, external, updates, Uri,
+    folder, context, commands, contexts, dialogs, panels, revealed, errors, warnings, information, launches, log, copied, external, updates, Uri,
     get provider() { return provider; }, get openCalls() { return openCalls; },
     async file(name = 'sample.md', markdown = '# Chapter\n\n[Go](#chapter)\n\n~~~js\nconst value = 1;\n~~~\n') {
       const target = path.join(folder, name);

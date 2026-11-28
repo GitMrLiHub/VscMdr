@@ -4,6 +4,38 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHost, ready, until, sleep } = require('./helpers.cjs');
 
+test('default app registration invokes the native launcher with the active isolated data directory', async t => {
+  const host=await createHost(t,{prototype:true});
+  await host.commands.get('vscmdr.registerDefault')();
+  assert.equal(host.launches.length,1); const launch=host.launches[0];
+  assert.equal(launch.file,path.join(host.folder,'安装 目录','VscMdr.exe'));
+  assert.deepEqual(launch.args,['--quiet','--data-dir',host.folder,'--set-default']);
+  assert.equal(launch.settings.windowsHide,true); assert(launch.settings.timeout>0); assert(!launch.settings.shell);
+  assert.equal(host.errors.length,0); assert.match(host.information[0],/Windows.*默认应用/);
+});
+
+test('default registration is unavailable from an ordinary VS Code window', async t => {
+  const host=await createHost(t); await host.commands.get('vscmdr.registerDefault')();
+  assert.equal(host.launches.length,0); assert.match(host.errors[0],/专用阅读窗口/);
+});
+
+test('a missing launcher cannot report successful default app registration', async t => {
+  const host=await createHost(t,{prototype:true,missingLauncher:true}); await host.commands.get('vscmdr.registerDefault')();
+  assert.equal(host.launches.length,0); assert.equal(host.information.length,0); assert.match(host.errors[0],/找不到.*启动器/);
+});
+
+test('native registration failures are visible without claiming the default has changed', async t => {
+  const host=await createHost(t,{prototype:true,rejectLauncher:'无法写入当前用户的打开方式。'});
+  await host.commands.get('vscmdr.registerDefault')(); assert.equal(host.launches.length,1);
+  assert.equal(host.information.length,0); assert.match(host.errors[0],/无法写入当前用户/);
+});
+
+test('moving or removing the launcher reports a recovery instruction instead of launching another app', async t => {
+  const host=await createHost(t,{prototype:true}); await fs.unlink(process.env.VSCMDR_LAUNCHER_PATH);
+  await host.commands.get('vscmdr.registerDefault')(); assert.equal(host.launches.length,0);
+  assert.equal(host.information.length,0); assert.match(host.errors[0],/不可访问或已移动/);
+});
+
 test('concurrent opens share a single pending editor and keep the latest explicit anchor', async t => {
   const host = await createHost(t, { beforeOpen: () => sleep(30) });
   const source = await host.file();
@@ -17,6 +49,45 @@ test('concurrent opens share a single pending editor and keep the latest explici
   await ready(panel);
   await until(() => panel.webview.posted.some(message => message.type === 'jump'), 'initial anchor');
   assert.equal(panel.webview.posted.findLast(message => message.type === 'jump').id, 'chapter');
+});
+
+test('a slow earlier open cannot replace the document selected by a later request', async t => {
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const host = await createHost(t, { beforeOpen: uri => path.basename(uri.fsPath) === 'slow.md' ? gate : undefined });
+  const slow = await host.file('slow.md'), last = await host.file('last.md');
+  const pending = host.open(slow);
+  try {
+    await until(() => host.openCalls === 1, 'slow request started');
+    await host.open(last); release(); await pending;
+    assert.equal(host.revealed.at(-1), 'last.md');
+    assert(!host.revealed.includes('slow.md'));
+  } finally { release(); }
+});
+
+test('polling recovers an initially invalid document when filesystem watching is unavailable', async t => {
+  const host = await createHost(t, { disableWatch: true });
+  const file = await host.file('recover.md'); await fs.writeFile(file, Buffer.from([0xff, 0xff]));
+  const panel = await host.open(file); panel.receive({ type: 'ready' });
+  await until(() => panel.webview.posted.some(message => message.type === 'error'), 'initial decoding error');
+  await fs.writeFile(file, '# Recovered\n\nValid UTF-8 now.');
+  await until(() => panel.webview.posted.some(message => message.type === 'render'), 'poll-only recovery', 8000);
+  assert.match(panel.webview.posted.findLast(message => message.type === 'render').payload.html, /Recovered/);
+});
+
+test('a superseded restore request keeps the recently closed record available', async t => {
+  let block = false, release; const gate = new Promise(resolve => { release = resolve; });
+  const host = await createHost(t, { beforeOpen: uri => block && path.basename(uri.fsPath) === 'restored.md' ? gate : undefined });
+  const file = await host.file('restored.md'), other = await host.file('selected.md');
+  const panel = await host.open(file), payload = await ready(panel); panel.receive({type:'rendered',version:payload.version});
+  await until(() => host.context.globalState.get('readingState.v1')?.recent.length === 1, 'read recorded');
+  panel.dispose(); await until(() => host.context.globalState.get('readingState.v1')?.closed.length === 1, 'closed recorded');
+  block = true; const pending = host.provider.action('restore');
+  try {
+    await until(() => host.openCalls === 2, 'restore opening'); await host.open(other); release(); await pending;
+    await host.provider.shutdown();
+    assert.equal(host.context.globalState.get('readingState.v1').closed[0].path, file);
+    assert.equal(host.revealed.at(-1), 'selected.md');
+  } finally { release(); }
 });
 
 test('reopening a visible document preserves its payload and does not start another render', async t => {
@@ -76,6 +147,44 @@ test('refreshes replace the payload and reject messages for the previous content
   panel.receive({ type: 'copy', version: latest.version, index: 0 });
   await until(() => host.copied.length === 1, 'new copy');
   assert.deepEqual(host.copied, ['new text\n']);
+});
+
+test('failed DOM staging keeps the previously displayed code actions usable', async t => {
+  const host = await createHost(t);
+  const source = await host.file(); const panel = await host.open(source); const before = await ready(panel);
+  panel.receive({ type: 'rendered', version: before.version });
+  await fs.writeFile(source, '# Changed\n\n~~~text\nreplacement\n~~~'); panel.receive({ type: 'refresh' });
+  await until(() => panel.webview.posted.filter(message => message.type === 'render').length === 2, 'pending DOM');
+  const latest = panel.webview.posted.findLast(message => message.type === 'render').payload;
+  panel.receive({ type: 'copy', version: before.version, index: 0 });
+  await until(() => host.copied.length === 1, 'displayed code remains authoritative');
+  panel.receive({ type: 'renderFailed', version: latest.version, message: 'DOM budget exceeded' });
+  await until(() => panel.webview.posted.some(message => message.type === 'error' && message.stale), 'staging failure');
+  panel.receive({ type: 'copy', version: before.version, index: 0 });
+  await until(() => host.copied.length === 2, 'old snapshot copy');
+  assert.deepEqual(host.copied, ['const value = 1;\n', 'const value = 1;\n']);
+});
+
+test('cancel before the first render reports failure and permits a later retry', async t => {
+  const host = await createHost(t); const panel = await host.open(await host.file());
+  panel.receive({ type: 'ready' }); panel.receive({ type: 'cancel' });
+  await until(() => panel.webview.posted.some(message => message.type === 'error' && /取消/.test(message.message)), 'cancelled render');
+  panel.receive({ type: 'refresh' });
+  await until(() => panel.webview.posted.some(message => message.type === 'render'), 'retry render');
+});
+
+test('messages from a replaced page instance cannot overwrite position or invoke copy', async t => {
+  const host = await createHost(t); const source = await host.file(); const panel = await host.open(source); const payload = await ready(panel);
+  const oldId = panel.pageId, oldStarted = panel.pageStartedAt;
+  panel.pageId = 'fresh-page-instance'; panel.pageStartedAt += 1; panel.receive({ type: 'ready' });
+  await until(() => panel.webview.posted.some(message => message.type === 'bootstrap' && message.pageId === panel.pageId), 'new page bound');
+  panel.receive({ type: 'position', version: payload.version, position: { sequence: 1, progressRatio: 0.75, blockOffsetRatio: 0 } });
+  panel.receive({ type: 'ready', pageId: oldId, pageStartedAt: oldStarted });
+  panel.receive({ type: 'position', pageId: oldId, pageStartedAt: oldStarted, version: payload.version, position: { sequence: 2, progressRatio: 0.01, blockOffsetRatio: 0 } });
+  panel.receive({ type: 'copy', pageId: oldId, pageStartedAt: oldStarted, version: payload.version, index: 0 });
+  await host.provider.shutdown();
+  const state = host.context.globalState.get('readingState.v1');
+  assert.equal(state.positions[source].progressRatio, 0.75); assert.equal(host.copied.length, 0);
 });
 
 test('wrong tokens and out-of-range indexes cannot invoke host actions', async t => {
@@ -166,5 +275,49 @@ test('missing resources keep the Markdown body and expose a resource warning', a
   assert.match(payload.html, /Still readable/);
   assert.equal(payload.images.length, 1);
   assert.deepEqual(payload.imageData, {});
-  assert.match(payload.warnings.join(' '), /图片未加载/);
+  await until(() => panel.webview.posted.some(message => message.type === 'resourcesDone'), 'resource warning');
+  assert.match(panel.webview.posted.findLast(message => message.type === 'resourcesDone').warnings.join(' '), /图片未加载/);
+});
+
+test('native titlebar Open ignores the editor URI arguments and opens the picker', async t => {
+  const host = await createHost(t);
+  const source = await host.file();
+  await host.commands.get('vscmdr.open')(host.Uri.file(source), { groupId: 1 });
+  assert.equal(host.dialogs.length, 1);
+  assert.equal(host.dialogs[0].canSelectMany, true);
+  assert.equal(host.openCalls, 0);
+});
+
+test('native actions queue for the document page without falling back to a ready home page', async t => {
+  const host = await createHost(t, { prototype: true });
+  const home = host.panels.find(p => p.viewType === 'vscmdr.home');
+  home.receive({ type: 'ready' });
+  await until(() => home.webview.posted.some(m => m.type === 'bootstrap'), 'home ready');
+  const panel = await host.open(await host.file());
+  await host.commands.get('vscmdr.settings')();
+  assert(!panel.webview.posted.some(m => m.type === 'ui'));
+  assert(!home.webview.posted.some(m => m.type === 'ui'));
+  await ready(panel);
+  assert.equal(panel.webview.posted.findLast(m => m.type === 'ui').action, 'settings');
+  await host.commands.get('vscmdr.find')();
+  assert.equal(panel.webview.posted.findLast(m => m.type === 'ui').action, 'find');
+});
+
+test('native action enablement follows document history and active home state', async t => {
+  const host = await createHost(t);
+  assert.equal(host.contexts.get('vscmdr.documentActive'), false);
+  await host.file('target.md', '# Target');
+  const panel = await host.open(await host.file('source.md', '# Source\n\n[Target](target.md)'));
+  const payload = await ready(panel);
+  assert.equal(host.contexts.get('vscmdr.documentActive'), true);
+  assert.equal(host.contexts.get('vscmdr.canBack'), false);
+  panel.receive({ type: 'link', version: payload.version, index: 0 });
+  await until(() => host.contexts.get('vscmdr.canBack'), 'native back enabled');
+  assert.equal(host.contexts.get('vscmdr.canForward'), false);
+  await host.commands.get('vscmdr.back')();
+  assert.equal(host.contexts.get('vscmdr.canBack'), false);
+  assert.equal(host.contexts.get('vscmdr.canForward'), true);
+  host.provider.showHome();
+  assert.equal(host.contexts.get('vscmdr.documentActive'), false);
+  assert.equal(host.contexts.get('vscmdr.canForward'), false);
 });

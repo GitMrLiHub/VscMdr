@@ -1,0 +1,10 @@
+{
+  "version": "0.2.0",
+  "minimumCode": "1.148.0",
+  "checkedAssets": 287,
+  "bytes": 127330288,
+  "allAssetHashesMatch": true,
+  "zipBytes": 51669730,
+  "zipSha256": "ea83dc76701412d8d9cf4254620d95730205d9b80c0f8e6398f47c56920c2e78",
+  "executableSha256": "3a281beb89261057dc96f6cdab0888e9008970ebe5afc4168f1a81c456dcb52b"
+}

@@ -1,0 +1,79 @@
+{
+  "date": "2026-11-28",
+  "version": "0.3.7",
+  "code": "<REPO>\\prototype\\.audit\\runtime-e7f9749b38344abd9bb0121120bd81cf\\Code.exe",
+  "results": [
+    {
+      "name": "ordinary VS Code can run beside the isolated reader",
+      "passed": true
+    },
+    {
+      "name": "native launcher opens actual Markdown through installed extension and fixed isolated profile",
+      "passed": true
+    },
+    {
+      "name": "outline filter and collapse use actual rendered headings",
+      "passed": true
+    },
+    {
+      "name": "reading controls are rendered in the VS Code window titlebar without a duplicated Webview toolbar",
+      "passed": true
+    },
+    {
+      "name": "find crosses inline markup using browser ranges",
+      "passed": true
+    },
+    {
+      "name": "default app registration is available in the native reading menu",
+      "passed": true
+    },
+    {
+      "name": "reading preferences are applied to real CSS",
+      "passed": true
+    },
+    {
+      "name": "atomic external save refreshes outline and find while preserving readonly source",
+      "passed": true
+    },
+    {
+      "name": "find next reveals the actual hit deep inside a tall code block",
+      "passed": true
+    },
+    {
+      "name": "cross-document links and back forward navigation stay in readonly reader",
+      "passed": true
+    },
+    {
+      "name": "repeated CLI opens reuse one window and same-name paths keep separate tabs",
+      "passed": true
+    },
+    {
+      "name": "an update cannot overwrite an active reading extension",
+      "passed": true
+    },
+    {
+      "name": "GBK decoding can be retried in the existing readonly page",
+      "passed": true
+    },
+    {
+      "name": "deleted active source keeps stale body and can recover after recreation",
+      "passed": true
+    },
+    {
+      "name": "actual scroll position survives closing and reopening a tab",
+      "passed": true
+    },
+    {
+      "name": "twenty repeated launches do not create per-launch profiles or service processes",
+      "passed": true
+    },
+    {
+      "name": "restart opens empty home with persisted preferences and recent reading",
+      "passed": true
+    },
+    {
+      "name": "source files and resources remain unchanged by all read operations",
+      "passed": true
+    }
+  ]
+}

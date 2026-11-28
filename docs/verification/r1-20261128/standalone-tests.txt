@@ -1,0 +1,20 @@
+PASS cold startup recovers a coordinator crash before extension registration
+PASS self-contained EXE opens packaged extension and real readonly document
+PASS parent-directory image really decodes under CSP
+PASS outline filters with ancestors and folds actual tree
+PASS visible-text find spans inline elements using actual browser ranges
+PASS reading preferences affect real CSS and survive coordinator broadcast
+PASS reading and changing preferences leave document bytes and source directory unchanged
+PASS atomic external save refreshes outline and active find together
+PASS same names at distinct paths remain distinct readonly readers
+PASS cross-document navigation has usable back and forward
+PASS explicit new reading window and global reuse
+PASS hard-link alias reuses its actual file owner
+PASS ordinary reading did not write source bytes before explicit external save
+PASS live windows reconnect after an actual coordinator crash without duplicate readers
+PASS GBK recovery selection renders Chinese and keeps the original bytes
+PASS source deletion preserves a marked snapshot and reappearance refreshes it
+PASS a real one MiB document renders through bounded fragments
+PASS closing and reopening a real tab restores its persisted reading position
+PASS restart is empty and persists reading preferences and recent list
+Standalone checks complete: 19
