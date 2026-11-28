@@ -1,0 +1,75 @@
+{
+  "name": "vscmdr-prototype",
+  "displayName": "VscMdr Prototype",
+  "description": "Open local Markdown in a dedicated read-only view.",
+  "version": "0.1.0",
+  "publisher": "local-vscmdr",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCustomEditor:vscmdr.reader"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscmdr.open",
+        "title": "VscMdr: 打开 Markdown 文件"
+      },
+      {
+        "command": "vscmdr.home",
+        "title": "VscMdr: 阅读起始页"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "vscmdr.reader",
+        "displayName": "VscMdr 只读阅读",
+        "selector": [
+          {
+            "filenamePattern": "*.[mM][dD]"
+          },
+          {
+            "filenamePattern": "*.[mM][aA][rR][kK][dD][oO][wW][nN]"
+          },
+          {
+            "filenamePattern": "*.[mM][kK][dD]"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "docs:sync": "node scripts/sync-doc.mjs",
+    "docs:check": "node scripts/sync-doc.mjs --check",
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs"
+  },
+  "dependencies": {
+    "highlight.js": "11.12.0",
+    "image-size": "2.1.0",
+    "markdown-it": "14.3.3"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.90.0",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.12",
+    "typescript": "5.9.3"
+  }
+}

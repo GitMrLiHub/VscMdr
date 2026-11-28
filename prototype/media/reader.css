@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light dark;
+  --surface: var(--vscode-editor-background, #fff);
+  --text: var(--vscode-editor-foreground, #24292f);
+  --line: var(--vscode-panel-border, #d0d7de);
+  --muted: var(--vscode-descriptionForeground, #57606a);
+  --accent: var(--vscode-textLink-foreground, #0969da);
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--surface); font-family: var(--vscode-font-family, system-ui); height: 100vh; display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header strong { font-size: 18px; margin-right: 10px; }
+button { font: inherit; cursor: pointer; }
+header button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 5px; color: var(--text); background: var(--surface); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#state { margin-left: auto; color: var(--muted); }
+#notice { padding: 10px 20px; background: var(--vscode-inputValidation-warningBackground, #fff4ce); border-bottom: 1px solid var(--line); }
+main { display: grid; grid-template-columns: 240px minmax(0, 1fr); flex: 1; min-height: 0; }
+aside { overflow: auto; border-right: 1px solid var(--line); padding: 16px 10px; }
+aside h2 { margin: 0 10px 16px; font-size: 13px; color: var(--muted); }
+#outline { font-size: 13px; }
+#outline ol { padding: 0; margin: 0; list-style: none; }
+#outline button { text-align: left; width: 100%; border: 0; border-radius: 4px; padding: 6px 10px; background: transparent; color: var(--text); overflow-wrap: anywhere; }
+#outline button:hover, #outline button[aria-current] { background: var(--vscode-list-hoverBackground, #eaeef2); color: var(--accent); }
+.level-2 { padding-left: 12px; } .level-3 { padding-left: 24px; }
+.level-4 { padding-left: 36px; } .level-5 { padding-left: 48px; } .level-6 { padding-left: 60px; }
+article { overflow: auto; padding: 24px clamp(20px, 5vw, 72px) 80px; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; }
+article > * { max-width: 980px; margin-left: auto; margin-right: auto; }
+article h1, article h2, article h3 { line-height: 1.35; margin-top: 1.4em; }
+article h1, article h2 { padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+article h1 { font-size: 2em; }
+article h2 { font-size: 1.5em; }
+article a { color: var(--accent); text-decoration: none; }
+article a:hover { text-decoration: underline; }
+article img { max-width: 100%; height: auto; }
+article table { display: block; overflow-x: auto; border-collapse: collapse; }
+article th, article td { border: 1px solid var(--line); padding: 6px 13px; }
+article blockquote { border-left: 4px solid var(--line); padding-left: 16px; color: var(--muted); }
+article code { font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: .9em; }
+article :not(pre) > code { background: var(--vscode-textCodeBlock-background, #8882); padding: 2px 5px; border-radius: 3px; }
+.code-block { position: relative; margin-block: 18px; }
+.code-block button { position: absolute; right: 6px; top: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); padding: 3px 8px; font-size: 12px; }
+article pre { overflow-x: auto; padding: 40px 16px 16px; background: var(--vscode-textCodeBlock-background, #8882); border-radius: 6px; white-space: pre; }
+article pre code.hljs { background: transparent; padding: 0; }
+.resource-error { display: inline-block; border: 1px dashed var(--line); color: var(--muted); padding: 8px; }
+footer { border-top: 1px solid var(--line); padding: 6px 16px; display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+#path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome { padding-block: 40px; }
+.welcome h1 { border: 0; }
+body[data-home="true"] main { grid-template-columns: minmax(0, 1fr); }
+body[data-home="true"] aside { display: none; }
+@media (max-width: 650px) { main { grid-template-columns: 170px minmax(0, 1fr); } article { padding-inline: 16px; } header { gap: 8px; } }

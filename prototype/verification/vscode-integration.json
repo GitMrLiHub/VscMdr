@@ -1,0 +1,39 @@
+{
+  "vscode": "1.148.0",
+  "node": "24.22.1",
+  "results": [
+    {
+      "name": "real custom editor, CSP script, Markdown DOM and local image resource",
+      "passed": true,
+      "reader": {
+        "path": "D:\\Codes\\vscmd\\prototype\\examples\\docs\\演示 文档.md",
+        "contentVersion": 1,
+        "renderedVersion": 1,
+        "headings": 6,
+        "images": 1,
+        "loadedResources": 1,
+        "codeBlocks": 1
+      }
+    },
+    {
+      "name": "Markdown uses a readonly custom editor without a source tab",
+      "passed": true
+    },
+    {
+      "name": "reopening the same URI reuses the existing tab",
+      "passed": true
+    },
+    {
+      "name": "same filenames at different paths render as different documents",
+      "passed": true
+    },
+    {
+      "name": "real source bytes are unchanged",
+      "passed": true
+    },
+    {
+      "name": "closing reader tabs releases every session",
+      "passed": true
+    }
+  ]
+}
