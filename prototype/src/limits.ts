@@ -1,6 +1,8 @@
 export const MAX_DOCUMENT_BYTES = 64 * 1024 * 1024;
 export const SOFT_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_LINE_LENGTH = 262_144;
+export const MAX_TEXT_CHARACTERS = 64 * 1024 * 1024;
+export const MAX_LARGE_LINE_BYTES = 1024 * 1024;
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_TOTAL_BYTES = 16 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 8192;
@@ -9,4 +11,6 @@ export const MAX_IMAGE_TOTAL_PIXELS = 32_000_000;
 export const MAX_IMAGE_REFERENCES = 100;
 export const MAX_HEADINGS = 10_000;
 export const MAX_RENDER_TOKENS = 200_000;
-export const MAX_HTML_LENGTH = 16 * 1024 * 1024;
+export const MAX_HTML_LENGTH = 64 * 1024 * 1024;
+export const MAX_LARGE_HTML_LENGTH = 192 * 1024 * 1024;
+export const MAX_FRAGMENT_BYTES = 2 * 1024 * 1024;

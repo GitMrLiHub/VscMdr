@@ -1,7 +1,9 @@
 #include <windows.h>
+100 ICON "assets/vscmdr.ico"
+101 ICON "assets/markdown.ico"
 1 VERSIONINFO
- FILEVERSION 0,3,7,0
- PRODUCTVERSION 0,3,7,0
+ FILEVERSION 0,4,0,0
+ PRODUCTVERSION 0,4,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -11,11 +13,11 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "VscMdr\0"
    VALUE "FileDescription", "VscMdr Markdown Reader\0"
-   VALUE "FileVersion", "0.3.7\0"
+   VALUE "FileVersion", "0.4.0\0"
    VALUE "InternalName", "VscMdr\0"
    VALUE "OriginalFilename", "VscMdr.exe\0"
    VALUE "ProductName", "VscMdr\0"
-   VALUE "ProductVersion", "0.3.7\0"
+   VALUE "ProductVersion", "0.4.0\0"
   END
  END
  BLOCK "VarFileInfo"

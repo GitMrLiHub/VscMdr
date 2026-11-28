@@ -5,11 +5,11 @@ import hljs from 'highlight.js/lib/common';
 import taskLists from 'markdown-it-task-lists';
 import sanitize from 'sanitize-html';
 import type { Heading, RenderOutput } from '../protocol';
-import { MAX_HEADINGS, MAX_HTML_LENGTH, MAX_IMAGE_REFERENCES, MAX_RENDER_TOKENS } from '../limits';
+import { MAX_HEADINGS, MAX_HTML_LENGTH, MAX_LARGE_HTML_LENGTH, MAX_FRAGMENT_BYTES, MAX_IMAGE_REFERENCES, MAX_RENDER_TOKENS } from '../limits';
 
 if (!parentPort) throw new Error('Render worker must run in a worker thread.');
 try {
-  const input = workerData as { markdown: string };
+  const input = workerData as { markdown: string; large?: boolean };
   const md = new MarkdownIt({ html: true, linkify: true, breaks: false, typographer: false }).use(taskLists, { enabled: false, label: false });
   const escape = md.utils.escapeHtml;
   const output: RenderOutput = { html: '', headings: [], links: [], images: [], codeBlocks: [], fragments: [], blocks: [] };
@@ -88,7 +88,7 @@ try {
   const codeBlock = (content: string, language = '') => {
     const id = output.codeBlocks.push(content) - 1;
     let code = escape(content);
-    if (language && content.length <= 32_768 && hljs.getLanguage(language)) {
+    if (!input.large && language && content.length <= 32_768 && hljs.getLanguage(language)) {
       try { code = hljs.highlight(content, { language, ignoreIllegals: true }).value; } catch { /* Escaped fallback. */ }
     }
     return '<div class="code-block"><button type="button" data-copy-id="' + id
@@ -108,12 +108,15 @@ try {
     const occurrence = blockIds.get(hash) ?? 0; blockIds.set(hash, occurrence + 1);
     const id = hash + '-' + occurrence;
     const html = '<section data-reader-block="' + id + '" data-source-line="' + line + '" id="vscmdr-block-' + id + '">' + md.renderer.render(part, md.options, {}) + '</section>';
-    bytes += Buffer.byteLength(html);
-    if (bytes > MAX_HTML_LENGTH) throw new Error('渲染结果超过上限。');
+    const fragmentBytes = Buffer.byteLength(html);
+    if (fragmentBytes > MAX_FRAGMENT_BYTES) throw new Error('单个正文块超过 2 MiB，请将连续段落或代码块分为较小章节。');
+    bytes += fragmentBytes;
+    if (bytes > (input.large ? MAX_LARGE_HTML_LENGTH : MAX_HTML_LENGTH)) throw new Error('渲染结果超过上限。');
     output.fragments!.push(html); output.blocks!.push({ id, line, text, ordinal: output.blocks!.length });
     start = i + 1;
   }
-  output.html = output.fragments!.join('\n');
+  // Large documents cross the Worker and Webview boundaries as fragments only.
+  output.html = bytes < 256 * 1024 ? output.fragments!.join('\n') : '';
   parentPort.postMessage({ ok: true, value: output });
 } catch (error) {
   parentPort.postMessage({ ok: false, error: error instanceof Error ? error.message : '渲染失败。' });

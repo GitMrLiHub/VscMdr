@@ -1,0 +1,7 @@
+{
+  "iconDefinitions": { "markdown": { "iconPath": "./markdown.svg" } },
+  "fileExtensions": { "md": "markdown", "markdown": "markdown", "mkd": "markdown" },
+  "languageIds": { "markdown": "markdown" },
+  "light": { "fileExtensions": { "md": "markdown", "markdown": "markdown", "mkd": "markdown" } },
+  "highContrast": { "fileExtensions": { "md": "markdown", "markdown": "markdown", "mkd": "markdown" } }
+}

@@ -1,15 +1,16 @@
 import { Worker } from 'node:worker_threads';
 import type { RenderOutput } from './protocol';
-import { MAX_DOCUMENT_BYTES } from './limits';
+import { MAX_TEXT_CHARACTERS } from './limits';
 
 export function renderMarkdown(
   workerPath: string,
   markdown: string,
   signal?: AbortSignal,
-  timeoutMs = 3000
+  timeoutMs = 3000,
+  large = false
 ): Promise<RenderOutput> {
   return new Promise((resolve, reject) => {
-    if (typeof markdown !== 'string' || Buffer.byteLength(markdown, 'utf8') > MAX_DOCUMENT_BYTES) {
+    if (typeof markdown !== 'string' || markdown.length > MAX_TEXT_CHARACTERS) {
       reject(new Error('渲染输入超过原型上限或类型无效。'));
       return;
     }
@@ -22,8 +23,8 @@ export function renderMarkdown(
       return;
     }
     const worker = new Worker(workerPath, {
-      workerData: { markdown },
-      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }
+      workerData: { markdown, large },
+      resourceLimits: { maxOldGenerationSizeMb: large ? 768 : 256, maxYoungGenerationSizeMb: 32 }
     });
     let settled = false;
     const finish = (error?: Error, value?: RenderOutput) => {

@@ -65,6 +65,7 @@ export class ReadingState {
   }
   removeClosed(id: number): void { this.data.closed = this.data.closed.filter(item => item.recordId !== id); this.schedule(); }
   clearRecent(): void { this.data.recent = []; this.schedule(); }
+  removeRecent(file: string): void { this.data.recent = this.data.recent.filter(item => item.path !== file); this.schedule(); }
   patch(patch: Partial<Preferences>): void { this.data.preferences = { ...this.data.preferences, ...validatePreferences(patch) }; this.data.preferencesRevision++; this.schedule(); }
   flush(): Promise<void> {
     if (this.failure) return Promise.reject(this.failure);

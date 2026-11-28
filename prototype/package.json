@@ -2,7 +2,7 @@
   "name": "vscmdr-prototype",
   "displayName": "VscMdr",
   "description": "Open local Markdown in a dedicated read-only view.",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "publisher": "local-vscmdr",
   "private": true,
   "engines": {
@@ -23,7 +23,16 @@
     "virtualWorkspaces": false
   },
   "contributes": {
+    "iconThemes": [
+      { "id": "vscmdr-file-icons", "label": "VscMdr Markdown", "path": "./icons/vscmdr-icon-theme.json" }
+    ],
     "commands": [
+      { "command": "vscmdr.toggleOutline", "title": "VscMdr: 切换大纲", "icon": "$(layout-sidebar-left)", "enablement": "vscmdr.documentActive" },
+      { "command": "vscmdr.encoding", "title": "VscMdr: 以编码重新读取…", "icon": "$(symbol-text)", "enablement": "vscmdr.documentActive" },
+      { "command": "vscmdr.copyPath", "title": "VscMdr: 复制完整路径", "icon": "$(copy)", "enablement": "vscmdr.documentActive" },
+      { "command": "vscmdr.revealFile", "title": "VscMdr: 在资源管理器中显示", "icon": "$(folder-opened)", "enablement": "vscmdr.documentActive" },
+      { "command": "vscmdr.findNext", "title": "VscMdr: 查找下一处", "enablement": "vscmdr.documentActive" },
+      { "command": "vscmdr.findPrevious", "title": "VscMdr: 查找上一处", "enablement": "vscmdr.documentActive" },
       {
         "command": "vscmdr.open",
         "title": "VscMdr: 打开 Markdown 文件",
@@ -100,6 +109,8 @@
       }
     ],
     "keybindings": [
+      { "command": "vscmdr.findNext", "key": "f3", "when": "vscmdr.session && vscmdr.documentActive" },
+      { "command": "vscmdr.findPrevious", "key": "shift+f3", "when": "vscmdr.session && vscmdr.documentActive" },
       {
         "command": "vscmdr.open",
         "key": "ctrl+o",
@@ -141,6 +152,11 @@
     "menus": {
       "editor/title": [
         {
+          "command": "vscmdr.toggleOutline",
+          "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader)",
+          "group": "navigation@9"
+        },
+        {
           "command": "vscmdr.open",
           "when": "vscmdr.session && (activeWebviewPanelId == vscmdr.reader || activeCustomEditorId == vscmdr.reader || activeWebviewPanelId == vscmdr.home)",
           "group": "navigation@10"
@@ -172,6 +188,10 @@
         }
       ],
       "vscmdr.readingMenu": [
+        { "command": "vscmdr.toggleOutline", "group": "1_reading@4" },
+        { "command": "vscmdr.encoding", "group": "1_reading@5" },
+        { "command": "vscmdr.copyPath", "group": "1_reading@6" },
+        { "command": "vscmdr.revealFile", "group": "1_reading@7" },
         {
           "command": "vscmdr.home",
           "group": "1_reading@0"
@@ -199,7 +219,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node scripts/build.mjs",
-    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs"
+    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs tests/polish.test.cjs",
+    "test:critical": "npm run build && node --test tests/polish.test.cjs && node --test --test-name-pattern=critical: tests/webview.test.cjs"
   },
   "dependencies": {
     "highlight.js": "11.12.0",

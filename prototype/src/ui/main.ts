@@ -1,10 +1,10 @@
 import type { PageMessage, ReaderPayload } from '../protocol';
-import { defaults, type Preferences, type ReadingPosition, type StateSnapshot } from '../models';
-import { OutlineController } from './outline';
+import { defaults, validPosition, type Preferences, type ReadingPosition, type StateSnapshot } from '../models';
+import { OutlineController, readOutlineState } from './outline';
 import { FindController } from './find';
 import { LayoutController } from './layout';
 
-declare function acquireVsCodeApi(): { postMessage(value: unknown): void; getState?(): { position?: ReadingPosition }; setState?(value: unknown): void };
+declare function acquireVsCodeApi(): { postMessage(value: unknown): void; getState?(): unknown; setState?(value: unknown): void };
 const api = acquireVsCodeApi(), token = document.body.dataset.token!, home = document.body.dataset.home === 'true';
 const pageId = globalThis.crypto?.randomUUID?.() ?? 'page-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 const pageStartedAt = Date.now();
@@ -15,26 +15,31 @@ function required<T extends HTMLElement = HTMLElement>(id: string): T {
 const scroll = required('document'), content = required('content'), notice = required('notice'), state = required('state');
 let current: ReaderPayload | undefined, latestRequest = 0, rendering = 0, preferences: Preferences = { ...defaults };
 let snapshot: StateSnapshot = { preferences, preferencesRevision: 0, recent: [], closed: [] };
-let scheduled = false, stale = false, lastPositionAt = 0, copyTimer: ReturnType<typeof setTimeout> | undefined;
+let scheduled = false, stale = false, loading = false, narrowOutlineOpen = false, lastPositionAt = 0, copyTimer: ReturnType<typeof setTimeout> | undefined;
 let positionTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingJump: { version: number; id: string; requestId?: number; epoch: number } | undefined, pendingPosition: { version: number; position: ReadingPosition; requestId?: number } | undefined;
 let navigationEpoch = 0, latestNavigation = 0, headingsDirty = true;
 let preferencesApplied = false;
 let headingOffsets: Array<{ id: string; top: number }> = [];
-let savedPosition = api.getState?.()?.position, focusedBeforeDialog: HTMLElement | undefined;
+const stored = api.getState?.() as { position?: unknown; outline?: unknown } | undefined;
+let savedPosition = validPosition(stored?.position) ? stored.position : undefined;
+let outlineState = readOutlineState(stored?.outline), focusedBeforeDialog: HTMLElement | undefined;
+function saveUiState(): void { api.setState?.({ version: 1, position: savedPosition, outline: outlineState }); }
 const resourceQueue = new Map<number, Map<number, { data?: string; error?: string }>>();
 const resourceCompletion = new Map<number, string[]>();
 const send = (message: PageMessage) => api.postMessage({ ...message, token, pageId, pageStartedAt });
 const announce = (message: string) => { notice.hidden = !message; notice.textContent = message; };
 const layout = new LayoutController(scroll, position => {
   if (!current || document.body.dataset.active === 'false' || document.visibilityState === 'hidden') return;
-  savedPosition = position; api.setState?.({ position });
+  savedPosition = position; saveUiState();
   send({ type: 'position', version: current.version, position });
 });
 const outline = new OutlineController(required('outline'), id => {
   if (!current) return; userNavigation(); layout.publish();
   send({ type: 'navigate', version: current.version, id });
-});
+  if (window.innerWidth <= 700) { narrowOutlineOpen = false; updateSidebar(); }
+  scroll.focus();
+}, value => { outlineState = value; saveUiState(); }, outlineState);
 const find = new FindController(content, scroll, userNavigation);
 
 function codeTheme(): void {
@@ -48,7 +53,7 @@ function applyPreferences(next: Preferences): void {
   headingsDirty = true;
   const position = current ? layout.capture() : undefined; preferences = { ...defaults, ...next };
   const root = document.documentElement;
-  root.dataset.theme = preferences.theme; root.dataset.outline = String(preferences.outlineVisible); root.dataset.longTitle = preferences.outlineLongTitle;
+  root.dataset.theme = preferences.theme; root.dataset.longTitle = preferences.outlineLongTitle;
   root.style.setProperty('--reader-font', preferences.fontFamily);
   root.style.setProperty('--reader-size', preferences.fontSizePx + 'px');
   root.style.setProperty('--reader-line-height', String(preferences.lineHeight));
@@ -60,13 +65,18 @@ function applyPreferences(next: Preferences): void {
     if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(value);
     else input.value = String(value);
   }
-  outline.update(current?.headings ?? [], preferences); codeTheme();
+  outline.update(current?.headings ?? [], preferences); codeTheme(); updateSidebar();
   if (position) requestAnimationFrame(() => { if (epoch !== navigationEpoch) return; layout.recalculate(); layout.restore(position); updateProgress(); find.draw(); });
 }
 function updateProgress(): void {
   scheduled = false;
   const total = scroll.scrollHeight - scroll.clientHeight;
-  required('progress').textContent = current ? Math.round(total > 0 ? scroll.scrollTop / total * 100 : 100) + '%' : '';
+  let progress = total > 0 ? scroll.scrollTop / total : 1;
+  if (current?.large && current.blocks?.length) {
+    const position = layout.capture();
+    if (position?.blockOrdinal !== undefined) progress = Math.min(1, (position.blockOrdinal + position.blockOffsetRatio) / current.blocks.length);
+  }
+  required('progress').textContent = current ? (current.large ? '约 ' : '') + Math.round(progress * 100) + '%' : '';
   if (current) {
     if (headingsDirty) {
       const rootTop = scroll.getBoundingClientRect().top;
@@ -83,9 +93,8 @@ function updateProgress(): void {
 }
 function jump(id: string): void {
   if (!current) return;
-  layout.cancel();
-  if (!id) scroll.scrollTop = 0;
-  else if (current.headings.some(h => h.id === id)) document.getElementById('vscmdr-heading-' + id)?.scrollIntoView({ block: 'start' });
+  if (!id) { layout.cancel(); scroll.scrollTop = 0; layout.publish(); }
+  else if (current.headings.some(h => h.id === id)) layout.restoreHeading(id);
   else { announce('目标章节未找到，文档仍可继续阅读。'); return; }
   updateProgress(); layout.publish();
 }
@@ -107,14 +116,21 @@ function resource(version: number, index: number, value: { data?: string; error?
 }
 function finishRender(payload: ReaderPayload, previous?: ReadingPosition, epoch = navigationEpoch): void {
   if (payload.version !== rendering || payload.version < latestRequest) return;
-  current = payload; stale = false; headingsDirty = true; clearTimeout(copyTimer); required('copy-state').textContent = '';
+  current = payload; stale = false; loading = false; headingsDirty = true; clearTimeout(copyTimer); required('copy-state').textContent = '';
+  document.body.dataset.large = String(Boolean(payload.large));
+  payload.fragments = undefined; payload.html = '';
   required('path').textContent = payload.path; required('path').title = payload.path;
   state.textContent = '只读';
   required('encoding-state').textContent = (payload.encoding ?? 'utf-8').toUpperCase();
+  required('mode-state').textContent = payload.large ? '大文档 · ' + ((payload.bytes ?? 0) / 1048576).toFixed(1) + ' MiB' : '';
+  for (const id of ['path', 'encoding-state', 'reveal-file']) required<HTMLButtonElement>(id).disabled = false;
+  required('cancel-load').hidden = true;
+  scroll.setAttribute('aria-busy', 'false');
   required<HTMLSelectElement>('encoding').value = payload.encoding ?? 'utf-8';
   required('recovery').hidden = true;
   announce(payload.warnings.join(' ')); layout.setPayload(payload);
   outline.update(payload.headings, preferences);
+  saveUiState();
   for (const image of content.querySelectorAll<HTMLImageElement>('img[data-resource-id]')) {
     const id = Number(image.dataset.resourceId), data = payload.imageData[String(id)];
     if (data) resource(payload.version, id, { data });
@@ -144,6 +160,7 @@ function render(payload: ReaderPayload): void {
   const fragments = payload.fragments;
   if (!fragments || payload.html && payload.html.length < 256 * 1024) { content.innerHTML = payload.html || '<p class="empty">文档为空。</p>'; finishRender(payload, previous, epoch); return; }
   const staging = document.createDocumentFragment(); let index = 0, nodes = 0;
+  state.textContent = payload.large ? '大文档正在排版…' : '正在排版…';
   const step = () => {
     if (rendering !== payload.version || latestRequest !== payload.version) return;
     const started = Date.now();
@@ -153,48 +170,122 @@ function render(payload: ReaderPayload): void {
       if (nodes > 200000) { rendering = -1; send({ type: 'renderFailed', version: payload.version, message: '正文节点超过保护上限，请使用较小文档。' }); return; }
       staging.append(template.content);
     }
-    if (index < fragments.length) requestAnimationFrame(step);
+    if (index < fragments.length) { state.textContent = '正在排版… ' + Math.round(index / fragments.length * 100) + '%'; requestAnimationFrame(step); }
     else { content.replaceChildren(staging); finishRender(payload, previous, epoch); }
   };
   requestAnimationFrame(step);
 }
 
+const recentKeys = new WeakMap<HTMLElement, string>();
 function recentList(root: HTMLElement | null, items: StateSnapshot['recent'], closed = false): void {
   if (!root) return;
+  const filterId = root.id === 'home-recent' ? undefined : closed ? 'closed-filter' : 'recent-filter';
+  const query = filterId ? required<HTMLInputElement>(filterId).value.trim().toLocaleLowerCase() : '';
+  const key = JSON.stringify([query, items]);
+  if (recentKeys.get(root) === key) return;
+  recentKeys.set(root, key);
   root.replaceChildren();
   if (!items.length) { root.textContent = closed ? '暂无最近关闭的文档' : '暂无最近阅读'; return; }
-  for (const entry of items) {
+  const filtered = items.filter(entry => entry.path.toLocaleLowerCase().includes(query));
+  if (!filtered.length) { root.textContent = '没有匹配的记录'; return; }
+  for (const entry of filtered) {
+    const row = document.createElement('div'); row.className = 'recent-row';
     const button = document.createElement('button'); button.type = 'button'; button.className = 'recent-item'; button.title = entry.path;
     const name = document.createElement('strong'), description = document.createElement('span');
     name.textContent = entry.path.replace(/\\/g, '/').split('/').pop() ?? entry.path;
     description.textContent = entry.path; button.append(name, description);
     button.addEventListener('click', () => { closeDialog(); layout.publish(); send({ type: 'openRecent', path: entry.path, recordId: closed ? entry.recordId : undefined }); });
-    root.append(button);
+    row.append(button);
+    if (filterId) {
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'recent-remove';
+      remove.textContent = '移除'; remove.title = '从列表移除 ' + entry.path;
+      remove.addEventListener('click', () => {
+        required(filterId).focus();
+        send({ type: 'removeRecent', path: entry.path, recordId: closed ? entry.recordId : undefined });
+      });
+      row.append(remove);
+    }
+    root.append(row);
   }
 }
+function activeDialog(): HTMLElement | undefined {
+  return !required('settings').hidden ? required('settings') : !required('recent-panel').hidden ? required('recent-panel') : undefined;
+}
+function updateSidebar(): void {
+  const narrow = window.innerWidth <= 700;
+  const expanded = !home && (narrow ? narrowOutlineOpen : preferences.outlineVisible);
+  document.documentElement.dataset.outline = String(expanded);
+  document.documentElement.dataset.outlineOpen = String(narrow && expanded);
+  required('outline-pane').inert = !expanded;
+  required('outline-pane').setAttribute('aria-hidden', String(!expanded));
+  required('outline-pane').setAttribute('role', narrow && expanded ? 'dialog' : 'complementary');
+  if (narrow && expanded) required('outline-pane').setAttribute('aria-modal', 'true');
+  else required('outline-pane').removeAttribute('aria-modal');
+  required('outline-open').setAttribute('aria-expanded', String(expanded));
+  required('outline-backdrop').hidden = !(narrow && expanded);
+  scroll.inert = Boolean(narrow && expanded);
+}
+function toggleSidebar(): void {
+  if (home) return;
+  userNavigation(); layout.publish();
+  if (window.innerWidth <= 700) { narrowOutlineOpen = !narrowOutlineOpen; updateSidebar(); }
+  else {
+    const visible = !preferences.outlineVisible;
+    applyPreferences({ ...preferences, outlineVisible: visible });
+    send({ type: 'preferences', patch: { outlineVisible: visible } });
+  }
+  const expanded = document.documentElement.dataset.outline === 'true';
+  required(expanded ? 'outline-filter' : 'outline-open').focus();
+}
 function openDialog(id: string): void {
-  focusedBeforeDialog = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  if (!activeDialog()) focusedBeforeDialog = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  if (!required('findbar').hidden) find.close();
+  narrowOutlineOpen = false; updateSidebar();
   required('recent-panel').hidden = id !== 'recent-panel'; required('settings').hidden = id !== 'settings';
+  required('reading-surface').inert = true;
   required(id).querySelector<HTMLElement>('button,input,select')?.focus();
 }
-function closeDialog(): void { required('recent-panel').hidden = true; required('settings').hidden = true; focusedBeforeDialog?.focus(); }
+function closeDialog(): void {
+  required('recent-panel').hidden = true; required('settings').hidden = true;
+  required('reading-surface').inert = false;
+  if (focusedBeforeDialog?.isConnected && !focusedBeforeDialog.closest('[hidden],[inert]')) focusedBeforeDialog.focus();
+  else (home ? document.getElementById('open') : scroll)?.focus();
+  focusedBeforeDialog = undefined;
+}
 function handleUi(action: string): void {
-  if (action === 'find' && !home) find.open();
+  if (['find', 'findNext', 'findPrevious', 'toggleOutline', 'encoding'].includes(action)) {
+    if (activeDialog()) closeDialog();
+    if (action !== 'toggleOutline' && narrowOutlineOpen) { narrowOutlineOpen = false; updateSidebar(); }
+  }
+  if (action === 'toggleOutline') toggleSidebar();
+  if (action === 'encoding' && !home) {
+    required('recovery').hidden = false; required('cancel-load').hidden = !loading; required('encoding').focus();
+  }
+  if (['find', 'findNext', 'findPrevious'].includes(action) && !home) {
+    if (action === 'find' || required('findbar').hidden) find.open();
+    else find.move(action === 'findNext' ? 1 : -1);
+  }
   if (action === 'settings') openDialog('settings');
   if (action === 'recent') openDialog('recent-panel');
 }
-function action(name: 'home' | 'back' | 'forward' | 'restore' | 'clearRecent' | 'allowLarge'): void {
+function action(name: 'home' | 'back' | 'forward' | 'restore' | 'clearRecent' | 'copyPath' | 'revealFile'): void {
   userNavigation(); layout.publish(); send({ type: 'action', action: name });
 }
 
 document.getElementById('open')?.addEventListener('click', () => { layout.publish(); send({ type: 'open' }); });
-for (const [id, name] of Object.entries({ 'clear-recent': 'clearRecent', 'allow-large': 'allowLarge' } as const)) {
+for (const [id, name] of Object.entries({ 'clear-recent': 'clearRecent', 'path': 'copyPath', 'reveal-file': 'revealFile' } as const)) {
   required(id).addEventListener('click', () => action(name));
 }
 required('recent-close').addEventListener('click', closeDialog); required('settings-close').addEventListener('click', closeDialog);
+document.getElementById('recent-more')?.addEventListener('click', () => openDialog('recent-panel'));
+for (const id of ['outline-open', 'outline-close', 'outline-backdrop']) required(id).addEventListener('click', toggleSidebar);
+required('encoding-state').addEventListener('click', () => handleUi('encoding'));
+required('encoding-close').addEventListener('click', () => { required('recovery').hidden = true; scroll.focus(); });
+required('recent-filter').addEventListener('input', () => recentList(required('recent-list'), snapshot.recent));
+required('closed-filter').addEventListener('input', () => recentList(required('closed-list'), snapshot.closed, true));
 required('reset-settings').addEventListener('click', () => send({ type: 'preferences', patch: defaults }));
 required('retry-encoding').addEventListener('click', () => send({ type: 'encoding', encoding: required<HTMLSelectElement>('encoding').value as 'utf-8' | 'gbk' | 'gb18030' }));
-required('cancel-load').addEventListener('click', () => { rendering = -1; send({ type: 'cancel' }); });
+required('cancel-load').addEventListener('click', () => { rendering = -1; loading = false; required('cancel-load').hidden = true; send({ type: 'cancel' }); });
 required('settings').addEventListener('change', event => {
   const input = event.target as HTMLInputElement | HTMLSelectElement; if (!input.name) return;
   const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked
@@ -233,17 +324,20 @@ for (const type of ['wheel', 'touchstart', 'pointerdown']) scroll.addEventListen
 scroll.addEventListener('keydown', event => { if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) userNavigation(); });
 content.addEventListener('toggle', () => { layout.recalculate(); find.refresh(); }, true);
 scroll.addEventListener('load', () => { headingsDirty = true; layout.recalculate(); updateProgress(); }, true);
-window.addEventListener('resize', () => { headingsDirty = true; layout.recalculate(); updateProgress(); });
+window.addEventListener('resize', () => { updateSidebar(); headingsDirty = true; layout.recalculate(); updateProgress(); });
 window.addEventListener('blur', () => layout.publish());
 document.addEventListener('keydown', event => {
-  const overlay = !required('settings').hidden ? required('settings') : !required('recent-panel').hidden ? required('recent-panel') : undefined;
-  if (overlay && event.key === 'Escape') { event.preventDefault(); closeDialog(); return; }
+  if (event.isComposing) return;
+  const dialog = activeDialog();
+  const overlay = dialog ?? (window.innerWidth <= 700 && narrowOutlineOpen ? required('outline-pane') : undefined);
+  if (overlay && event.key === 'Escape') { event.preventDefault(); if (dialog) closeDialog(); else toggleSidebar(); return; }
   if (overlay && event.key === 'Tab') {
-    const nodes = [...overlay.querySelectorAll<HTMLElement>('button,input,select')].filter(n => !n.hasAttribute('disabled'));
-    const index = nodes.indexOf(document.activeElement as HTMLElement), next = (index + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length;
+    const nodes = [...overlay.querySelectorAll<HTMLElement>('button,input,select')].filter(n => !n.hasAttribute('disabled') && n.tabIndex !== -1 && !n.closest('[hidden]'));
+    const index = nodes.indexOf(document.activeElement as HTMLElement);
+    const next = index < 0 ? event.shiftKey ? nodes.length - 1 : 0 : (index + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length;
     event.preventDefault(); nodes[next]?.focus();
   }
-  if (event.ctrlKey && event.key.toLowerCase() === 'f' && !home) { event.preventDefault(); find.open(); }
+  if (event.ctrlKey && event.key.toLowerCase() === 'f' && !home) { event.preventDefault(); handleUi('find'); }
   if (event.key === 'Escape' && !required('findbar').hidden) { event.preventDefault(); find.close(); }
 });
 window.addEventListener('message', (event: MessageEvent) => {
@@ -260,15 +354,18 @@ window.addEventListener('message', (event: MessageEvent) => {
   } else if (message.type === 'loading') {
     if (!Number.isSafeInteger(message.version) || message.version < latestRequest) return;
     latestRequest = message.version; state.textContent = '正在读取…';
-    required('recovery').hidden = false; required('allow-large').hidden = true;
+    loading = true; scroll.setAttribute('aria-busy', 'true');
+    if (message.stage === 'parse') state.textContent = message.large ? '正在解析大文档…' : '正在解析…';
+    required('recovery').hidden = false; required('cancel-load').hidden = false;
     if (typeof message.path === 'string') { required('path').textContent = message.path; required('path').title = message.path; }
     if (!current) content.textContent = '正在读取 Markdown 文档…';
   } else if (message.type === 'error') {
     if (!Number.isSafeInteger(message.version) || message.version < latestRequest) return;
-    latestRequest = message.version; rendering = -1; stale = Boolean(message.stale);
+    latestRequest = message.version; rendering = -1; loading = false; stale = Boolean(message.stale);
+    scroll.setAttribute('aria-busy', 'false'); required('cancel-load').hidden = true;
     state.textContent = stale ? '只读 · 旧快照' : '无法读取';
     announce((stale ? '当前显示为旧快照。' : '') + String(message.message));
-    required('recovery').hidden = false; required('allow-large').hidden = !String(message.message).includes('INPUT_LIMIT');
+    required('recovery').hidden = false;
     if (!current) content.textContent = '无法显示文档，请重试刷新或选择其他 Markdown 文件。';
   } else if (message.type === 'jump' && (current?.version === message.version || rendering === message.version)) {
     if (message.requestId !== undefined && message.requestId < latestNavigation) return;
@@ -293,5 +390,6 @@ window.addEventListener('message', (event: MessageEvent) => {
 codeTheme(); new MutationObserver(codeTheme).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { headingsDirty = true; layout.recalculate(); updateProgress(); }).observe(content);
 if (document.fonts?.ready) void document.fonts.ready.then(() => layout.recalculate());
+updateSidebar();
 if (home) required('outline').textContent = '打开文档后显示标题';
 send({ type: 'ready' });

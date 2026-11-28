@@ -24,6 +24,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ read
     context.subscriptions.push(vscode.commands.registerCommand('vscmdr.' + command, () => reader.action(action)));
   context.subscriptions.push(vscode.commands.registerCommand('vscmdr.find', () => reader.ui('find')),
     vscode.commands.registerCommand('vscmdr.refresh', () => reader.refreshActive()));
+  for (const action of ['toggleOutline', 'encoding', 'findNext', 'findPrevious'])
+    context.subscriptions.push(vscode.commands.registerCommand('vscmdr.' + action, () => reader.ui(action)));
+  for (const action of ['copyPath', 'revealFile'])
+    context.subscriptions.push(vscode.commands.registerCommand('vscmdr.' + action, () => reader.action(action)));
   const productRoot = process.env.VSCMDR_PROFILE_ROOT ?? (process.env.VSCMDR_TEST_MODE === '1' && process.env.VSCMDR_TEST_ROOT
     ? process.env.VSCMDR_TEST_ROOT : path.join(process.env.LOCALAPPDATA ?? '', 'VscMdr', 'slim'));
   const root = path.join(productRoot, 'user-data', 'User', 'globalStorage');
@@ -47,6 +51,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ read
           if (JSON.stringify(config.inspect(key)?.globalValue) !== JSON.stringify(value)) await config.update(key, value, vscode.ConfigurationTarget.Global);
         }
         await context.globalState.update('profileDefaultsVersion', '0.3.3');
+      }
+      if (context.globalState.get<string>('readingUiDefaultsVersion') !== '0.4.0') {
+        for (const key of ['workbench.iconTheme', 'workbench.editor.showIcons', 'security.workspace.trust.startupPrompt',
+          'security.workspace.trust.banner', 'security.workspace.trust.untrustedFiles'] as const) {
+          await vscode.workspace.getConfiguration().update(key, profileDefaults[key], vscode.ConfigurationTarget.Global);
+        }
+        await context.globalState.update('readingUiDefaultsVersion', '0.4.0');
       }
       const config = vscode.workspace.getConfiguration('extensions'), original = config.inspect<unknown>('autoUpdate')?.defaultValue;
       await config.update('autoUpdate', typeof original === 'string' ? 'off' : false, vscode.ConfigurationTarget.Global);

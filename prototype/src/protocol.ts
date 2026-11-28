@@ -29,6 +29,8 @@ export interface ReaderPayload extends RenderOutput {
   fingerprint?: string;
   position?: ReadingPosition;
   resourcesPending?: boolean;
+  large?: boolean;
+  bytes?: number;
 }
 
 export type ClientMessage =
@@ -41,12 +43,13 @@ export type ClientMessage =
   | { type: 'link'; version: number; index: number }
   | { type: 'copy'; version: number; index: number };
 export type ExtendedClientMessage =
-  | { type: 'action'; action: 'home' | 'recent' | 'settings' | 'back' | 'forward' | 'restore' | 'clearRecent' | 'allowLarge' }
+  | { type: 'action'; action: 'home' | 'recent' | 'settings' | 'back' | 'forward' | 'restore' | 'clearRecent' | 'copyPath' | 'revealFile' }
   | { type: 'position'; version: number; position: ReadingPosition }
   | { type: 'navigate'; version: number; id: string }
   | { type: 'encoding'; encoding: TextEncoding }
   | { type: 'preferences'; patch: Partial<Preferences> }
   | { type: 'openRecent'; path: string; recordId?: number }
+  | { type: 'removeRecent'; path: string; recordId?: number }
   | { type: 'cancel' };
 export type PageMessage = ClientMessage | ExtendedClientMessage;
 
@@ -54,10 +57,10 @@ export function isClientMessage(value: unknown): value is PageMessage {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
   if (item.type === 'cancel') return true;
-  if (item.type === 'action') return typeof item.action === 'string' && ['home', 'recent', 'settings', 'back', 'forward', 'restore', 'clearRecent', 'allowLarge'].includes(item.action);
+  if (item.type === 'action') return typeof item.action === 'string' && ['home', 'recent', 'settings', 'back', 'forward', 'restore', 'clearRecent', 'copyPath', 'revealFile'].includes(item.action);
   if (item.type === 'encoding') return typeof item.encoding === 'string' && ['utf-8', 'gbk', 'gb18030'].includes(item.encoding);
   if (item.type === 'preferences') { try { validatePreferences(item.patch); return true; } catch { return false; } }
-  if (item.type === 'openRecent') return typeof item.path === 'string' && item.path.length <= 32768 && (item.recordId === undefined || Number.isSafeInteger(item.recordId));
+  if (item.type === 'openRecent' || item.type === 'removeRecent') return typeof item.path === 'string' && item.path.length > 0 && item.path.length <= 32768 && (item.recordId === undefined || Number.isSafeInteger(item.recordId) && Number(item.recordId) > 0);
   if (item.type === 'position') return Number.isSafeInteger(item.version) && Number(item.version) >= 1 && validPosition(item.position);
   if (item.type === 'navigate') return Number.isSafeInteger(item.version) && Number(item.version) >= 1 && typeof item.id === 'string' && item.id.length <= 4096;
   if (item.type === 'ready' || item.type === 'open' || item.type === 'refresh') return true;

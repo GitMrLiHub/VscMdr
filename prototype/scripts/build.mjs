@@ -25,6 +25,7 @@ await build({
   minify: release
 });
 await copyFile('media/reader.css', 'dist/webview/reader.css');
+await copyFile('icons/markdown.svg', 'dist/webview/markdown.svg');
 await copyFile('node_modules/highlight.js/styles/github-dark.css', 'dist/webview/code-dark.css');
 await copyFile('node_modules/highlight.js/styles/github.css', 'dist/webview/code-light.css');
 console.log('Built extension, worker and offline Webview assets.');

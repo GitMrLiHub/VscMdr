@@ -8,6 +8,7 @@ import { type ReadingPosition, type StateSnapshot, type TextEncoding } from './m
 import { createShell } from './shell';
 import { renderMarkdown } from './worker-client';
 import { ReadingState } from './reading-state';
+import { ResourceQueue } from './resource-queue';
 
 interface ReaderDocument extends vscode.CustomDocument { canonicalPath: string }
 interface Session {
@@ -16,7 +17,7 @@ interface Session {
   pageId?: string; pageStartedAt?: number;
   payload?: ReaderPayload; previousPayload?: ReaderPayload; controller?: AbortController; failure?: { version: number; message: string };
   renderedVersion?: number; lastUsed: number; position?: ReadingPosition; positionSequence: number;
-  pendingPosition?: ReadingPosition; pendingUi?: string; encoding?: TextEncoding; allowLarge: boolean;
+  pendingPosition?: ReadingPosition; pendingUi?: string; encoding?: TextEncoding; large?: boolean;
   watcher?: FSWatcher; poll?: ReturnType<typeof setInterval>; refreshTimer?: ReturnType<typeof setTimeout>;
   positionTimer?: ReturnType<typeof setTimeout>; signature?: string; loading: boolean;
   resourceWatchers: Map<string, FSWatcher>; resourceSignatures: Map<string, string>; checking?: boolean; resourceCursor: number;
@@ -64,6 +65,7 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
   async refreshActive(): Promise<void> { if (this.active) await this.refresh(this.active); }
 
   private renderQueue: Promise<unknown> = Promise.resolve();
+  private readonly resources = new ResourceQueue();
   constructor(private readonly context: vscode.ExtensionContext, private readonly local: ReadingState) {
     this.snapshot = local.snapshot();
     this.updateNativeContext();
@@ -78,6 +80,11 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     this.updateNativeContext();
     if (this.home) void this.post(undefined, { type: 'bootstrap', state: snapshot });
     for (const session of this.readers.values()) void this.post(session, { type: 'bootstrap', state: snapshot, sequence: session.positionSequence, active: session.panel.active ?? true });
+  }
+  private recordRead(session: Session): void {
+    if (this.snapshot.recent[0]?.path === session.filePath) return;
+    this.local.read(session.filePath);
+    this.applySnapshot(this.local.snapshot());
   }
   async choose(): Promise<void> {
     const files = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
@@ -132,18 +139,25 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     const shell = createShell(panel.webview, this.context.extensionUri, false);
     const session: Session = { panel, filePath: document.canonicalPath, token: shell.token, version: 0, ready: false, disposed: false,
       lastNavigationRequest: 0, lastUsed: Date.now(), positionSequence: this.local.position(document.canonicalPath)?.sequence ?? 0, encoding: this.local.encoding(document.canonicalPath),
-      pendingPosition: this.local.position(document.canonicalPath), allowLarge: false, resourceWatchers: new Map(), resourceSignatures: new Map(), resourceCursor: 0, loading: false };
+      pendingPosition: this.local.position(document.canonicalPath), resourceWatchers: new Map(), resourceSignatures: new Map(), resourceCursor: 0, loading: false };
     this.readers.set(session.filePath, session); if (panel.active !== false) this.active = session;
     this.updateNativeContext();
     panel.webview.onDidReceiveMessage(value => { void this.onMessage(session, shell.token, value); });
     panel.onDidChangeViewState?.(event => {
       void this.post(session, { type: 'viewState', active: event.webviewPanel.active });
-      if (event.webviewPanel.visible === false) session.pageId = undefined;
+      if (event.webviewPanel.visible === false) {
+        session.pageId = undefined;
+        if (session.large && session.loading) session.controller?.abort();
+      }
       if (event.webviewPanel.active) {
         const previous = this.active;
         if (previous && previous !== session) void this.post(previous, { type: 'viewState', active: false });
         this.active = session; void this.post(session, { type: 'viewState', active: true });
-        session.lastUsed = Date.now(); this.trimSnapshots(); if (!session.payload && session.ready) void this.refresh(session); else void this.checkSignature(session);
+        session.lastUsed = Date.now();
+        this.trimSnapshots();
+        this.resources.resume();
+        if (session.renderedVersion) this.recordRead(session);
+        if (!session.payload && session.ready) void this.refresh(session); else void this.checkSignature(session);
       }
       this.updateNativeContext();
     });
@@ -192,9 +206,15 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
         this.local.patch(value.patch); this.applySnapshot(this.local.snapshot());
         return;
       }
-      if (value.type === 'openRecent') {
+      if (value.type === 'openRecent' || value.type === 'removeRecent') {
         const entry = [...this.snapshot.recent, ...this.snapshot.closed].find(item => item.path === value.path && (value.recordId === undefined || item.recordId === value.recordId));
         if (!entry) throw new Error('阅读记录已失效。');
+        if (value.type === 'removeRecent') {
+          if (value.recordId !== undefined) this.local.removeClosed(value.recordId);
+          else this.local.removeRecent(entry.path);
+          this.applySnapshot(this.local.snapshot());
+          return;
+        }
         const opened = await this.openLocal(vscode.Uri.file(entry.path), undefined, value.recordId !== undefined ? entry.position : undefined);
         if (opened && value.recordId !== undefined) { this.local.removeClosed(value.recordId); this.applySnapshot(this.local.snapshot()); }
         return;
@@ -207,7 +227,7 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
         await this.post(session, { type: 'error', ...session.failure, stale: Boolean(session.payload) }); return;
       }
       if (value.type === 'encoding') {
-        session.encoding = value.encoding; this.local.setEncoding(session.filePath, value.encoding);
+        session.encoding = value.encoding;
         await this.refresh(session); return;
       }
       if (value.type === 'refresh') { await this.refresh(session); return; }
@@ -228,7 +248,12 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
         if (payload !== session.payload) return;
         session.previousPayload = undefined; session.pendingPosition = undefined;
         session.renderedVersion = value.version;
-        this.local.read(session.filePath); this.applySnapshot(this.local.snapshot()); this.trimSnapshots();
+        if (payload.encoding) {
+          session.encoding = payload.encoding;
+          if (this.local.encoding(session.filePath) !== payload.encoding) this.local.setEncoding(session.filePath, payload.encoding);
+        }
+        if (session.panel.active !== false) this.recordRead(session);
+        this.trimSnapshots();
         
       } else if (value.type === 'copy') {
         const code = payload.codeBlocks[value.index];
@@ -275,8 +300,10 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
       if (this.active) { await this.persistPosition(this.active); if (this.cursor >= 0 && this.history[this.cursor]?.path === this.active.filePath) this.history[this.cursor].position = this.active.position; }
       const index = this.cursor + (action === 'back' ? -1 : 1), entry = this.history[index]; if (!entry) return;
       if (await this.openLocal(vscode.Uri.file(entry.path), entry.position ? undefined : entry.fragment, entry.position)) { this.cursor = index; await this.historyState(); }
-    } else if (action === 'allowLarge') {
-      if (this.active) { this.active.allowLarge = true; await this.refresh(this.active); }
+    } else if (action === 'copyPath' && this.active) {
+      await vscode.env.clipboard.writeText(this.active.filePath);
+    } else if (action === 'revealFile' && this.active) {
+      await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(this.active.filePath));
     }
   }
   private async post(session: Session | undefined, message: Record<string, unknown>): Promise<boolean> {
@@ -301,21 +328,26 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
       await previous;
       if (session.disposed || controller.signal.aborted) return;
       observedSignature = await this.signature(session.filePath, controller.signal);
-      const document = await readMarkdownDetailed(session.filePath, controller.signal, session.encoding, session.allowLarge);
+      const document = await readMarkdownDetailed(session.filePath, controller.signal, session.encoding);
       if (session.disposed || controller.signal.aborted) return;
-      const output = await renderMarkdown(path.join(this.context.extensionPath, 'dist', 'render-worker.cjs'), document.text, controller.signal, session.allowLarge ? 10000 : 3000);
+      session.large = document.large;
+      void this.post(session, { type: 'loading', version, path: session.filePath, stage: 'parse', bytes: document.bytes, large: document.large });
+      const output = await renderMarkdown(path.join(this.context.extensionPath, 'dist', 'render-worker.cjs'), document.text, controller.signal, document.large ? 30000 : 3000, document.large);
       if (session.disposed || controller.signal.aborted || version !== session.version) return;
       if (session.payload?.version === session.renderedVersion) session.previousPayload = session.payload;
       session.payload = { ...output, version, path: session.filePath, encoding: document.encoding, fingerprint: document.fingerprint,
-        position: session.pendingPosition ?? session.position, imageData: {}, warnings: [], resourcesPending: output.images.length > 0 };
-      if (Buffer.byteLength(output.html, 'utf8') >= 256 * 1024 && output.fragments?.length) session.payload.html = '';
-      else session.payload.fragments = undefined;
+        position: session.pendingPosition ?? session.position, imageData: {}, warnings: [], resourcesPending: output.images.length > 0,
+        bytes: document.bytes, large: document.large };
+      if (output.html) session.payload.fragments = undefined;
       session.failure = undefined;
       await this.post(session, { type: 'render', payload: session.payload }); this.jump(session);
-      await this.loadResources(session, version, controller.signal);
+      void this.loadResources(session, version, controller.signal).catch(error => {
+        if (!controller.signal.aborted && !session.disposed) this.log.appendLine('资源读取失败：' + String(error));
+      });
     } catch (error) {
       if (session.disposed || controller.signal.aborted || version !== session.version) return;
       const message = error instanceof Error ? error.message : '无法读取文档。';
+      session.encoding = this.local.encoding(session.filePath) ?? session.previousPayload?.encoding;
       session.failure = { version, message }; 
       this.log.appendLine(message); await this.post(session, { type: 'error', version, message, stale: Boolean(session.payload) });
     } finally {
@@ -335,10 +367,14 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     for (const image of payload.images) {
       if (session.disposed || signal.aborted || session.payload !== payload) return;
       try {
-        const target = resolveImageReference(session.filePath, image.href);
-        if (!target.startsWith('\\\\')) this.watchResource(session, target);
-        session.resourceSignatures.set(target, await this.signature(target, signal));
-        const resource = await loadLocalImage(session.filePath, image.href, signal);
+        const resource = await this.resources.enqueue(signal,
+          () => session.disposed ? 0 : this.active === session ? 2 : session.panel.visible !== false ? 1 : 0,
+          async () => {
+            const target = resolveImageReference(session.filePath, image.href);
+            this.watchResource(session, target);
+            session.resourceSignatures.set(target, await this.signature(target, signal));
+            return loadLocalImage(session.filePath, image.href, signal);
+          });
         if (session.disposed || signal.aborted || session.payload !== payload) return;
         if (bytes + resource.bytes > MAX_IMAGE_TOTAL_BYTES || pixels + resource.pixels > MAX_IMAGE_TOTAL_PIXELS) throw new Error('图片总量或总像素超过预算。');
         bytes += resource.bytes; pixels += resource.pixels;
@@ -357,7 +393,7 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
   }
   private trimSnapshots(): void {
     const retained = [...this.readers.values()].filter(s => s.payload).sort((a,b) => b.lastUsed - a.lastUsed);
-    const keep = new Set([this.active, ...retained.filter(s => s !== this.active).slice(0, 1)]);
+    const keep = new Set([this.active, ...retained.filter(s => s !== this.active && !s.payload?.large).slice(0, 1)]);
     for (const session of retained) if (!keep.has(session) && session.panel.active === false) {
       session.controller?.abort(); session.payload = undefined; session.previousPayload = undefined;
       session.pendingPosition = session.position ?? this.local.position(session.filePath);
@@ -398,6 +434,7 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
       const sample = remote.length ? Array.from({ length: Math.min(4, remote.length) }, () => remote[session.resourceCursor++ % remote.length]) : [];
       for (const [file, previous] of [...local, ...sample]) {
         if (session.disposed || session.loading) return;
+        if (previous === 'unknown') continue;
         if (await this.signature(file) !== previous) { this.scheduleRefresh(session); return; }
       }
     } finally { session.checking = false; }
@@ -412,10 +449,10 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     if (this.home) { this.home.reveal(); return; }
     const panel = vscode.window.createWebviewPanel('vscmdr.home', 'VscMdr 起始页', vscode.ViewColumn.One,
       { enableScripts: true, enableCommandUris: false, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview')] });
-    this.home = panel; this.active = undefined; this.updateNativeContext();
+    this.home = panel; this.active = undefined; this.trimSnapshots(); this.updateNativeContext();
     panel.onDidChangeViewState?.(event => {
       if (event.webviewPanel.visible === false) this.homePageId = undefined;
-      if (event.webviewPanel.active) this.active = undefined;
+      if (event.webviewPanel.active) { this.active = undefined; this.trimSnapshots(); }
       this.updateNativeContext();
     });
     const shell = createShell(panel.webview, this.context.extensionUri, true); this.homeToken = shell.token;

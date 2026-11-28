@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 class Cdp {
-  constructor(url) {
+  constructor(url, timeoutMs = 10000) {
+    this.timeoutMs = timeoutMs;
     this.ws = new WebSocket(url); this.pending = new Map(); this.events = []; this.contexts = new Map(); this.sequence = 0;
     this.ready = new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{reject(new Error('CDP connection timed out'));this.ws.close();},5000);
@@ -25,7 +26,7 @@ class Cdp {
   async call(method,params={}) {
     await this.ready; const id=++this.sequence;
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error('CDP timeout: '+method));},10000);
+      const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error('CDP timeout: '+method));},this.timeoutMs);
       this.pending.set(id,{resolve,reject,timer});this.ws.send(JSON.stringify({id,method,params}));
     });
   }
@@ -36,11 +37,11 @@ class Cdp {
   }
   close(){for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new Error('CDP closed'));}this.pending.clear();this.ws.close();}
 }
-async function reader(port, home=false, filename) {
+async function reader(port, home=false, filename, probeTimeoutMs=10000) {
   const targets=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   const candidates=[];
   for(const target of targets.filter(t=>t.type==='iframe')){
-    const cdp=new Cdp(target.webSocketDebuggerUrl);
+    const cdp=new Cdp(target.webSocketDebuggerUrl,probeTimeoutMs);
     try{
       await cdp.call('Runtime.enable');
       await new Promise(r=>setTimeout(r,50));
@@ -52,7 +53,7 @@ async function reader(port, home=false, filename) {
     }catch{/* Hidden Webviews may be destroyed between discovery and attach. */}
     if(!candidates.some(candidate=>candidate.cdp===cdp))cdp.close();
   }
-  if(candidates.length){candidates.sort((a,b)=>b.started-a.started);const selected=candidates[0];for(const candidate of candidates)if(candidate.cdp!==selected.cdp)candidate.cdp.close();return selected;}
+  if(candidates.length){candidates.sort((a,b)=>b.started-a.started);const selected=candidates[0];selected.cdp.timeoutMs=10000;for(const candidate of candidates)if(candidate.cdp!==selected.cdp)candidate.cdp.close();return selected;}
   throw new Error('Reader page not found on '+port);
 }
 async function workbench(port) {

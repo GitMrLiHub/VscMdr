@@ -6,6 +6,7 @@ export class LayoutController {
   private sequence = 0;
   private generation = 0;
   private target?: ReadingPosition;
+  private anchorId?: string;
   private deadline = 0;
   private adjustments = 0;
   private timer?: ReturnType<typeof setTimeout>;
@@ -22,7 +23,11 @@ export class LayoutController {
       const rect = element.getBoundingClientRect();
       return [{ element, top: rect.top - rootTop + this.scroll.scrollTop, height: Math.max(1, rect.height), meta }];
     });
-    if (this.restoring && Date.now() < this.deadline && this.adjustments < 3 && this.target) { this.apply(this.target); this.adjustments++; }
+    if (this.restoring && Date.now() < this.deadline && this.adjustments < 3) {
+      if (this.anchorId) this.applyHeading(this.anchorId);
+      else if (this.target) this.apply(this.target);
+      this.adjustments++;
+    }
   }
   capture(): ReadingPosition | undefined {
     if (!this.payload || this.scroll.clientHeight === 0) return;
@@ -49,6 +54,14 @@ export class LayoutController {
     this.apply(position); const generation = this.generation;
     this.timer = setTimeout(() => { if (this.generation === generation) { this.restoring = false; this.publish(); } }, 2000);
   }
+  restoreHeading(id: string): void {
+    this.cancel();
+    this.anchorId = id; this.restoring = true; this.deadline = Date.now() + 2000; this.adjustments = 0;
+    this.applyHeading(id);
+    const generation = this.generation;
+    this.timer = setTimeout(() => { if (this.generation === generation) { this.restoring = false; this.publish(); } }, 2000);
+  }
+  private applyHeading(id: string): void { document.getElementById('vscmdr-heading-' + id)?.scrollIntoView({ block: 'start' }); }
   private apply(position: ReadingPosition): void {
     const candidates = this.blocks.filter(block => position.textAfter && block.meta.text.startsWith(position.textAfter));
     const matching = candidates.sort((a, b) => Math.abs(a.meta.ordinal - (position.blockOrdinal ?? 0)) - Math.abs(b.meta.ordinal - (position.blockOrdinal ?? 0)))[0]
@@ -67,5 +80,5 @@ export class LayoutController {
     this.scroll.scrollTop = position.progressRatio * Math.max(0, this.scroll.scrollHeight - this.scroll.clientHeight);
   }
   userNavigation(): void { this.cancel(); }
-  cancel(): void { this.generation++; this.restoring = false; clearTimeout(this.timer); }
+  cancel(): void { this.generation++; this.restoring = false; this.anchorId = undefined; clearTimeout(this.timer); }
 }

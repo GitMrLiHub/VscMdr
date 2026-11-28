@@ -24,6 +24,7 @@ int wmain() {
         Expect(Registry(fixture, caps, L"ApplicationName") == L"VscMdr", "ApplicationName missing");
         Expect(!Registry(fixture, caps, L"ApplicationDescription").empty(), "Description missing");
         Expect(Registry(fixture, caps, L"ApplicationIcon") == Quote(first) + L",0", "Icon path not quoted");
+        Expect(Registry(fixture, classes + id + L"\\DefaultIcon") == Quote(first) + L",1", "Document icon must use its own resource group");
         for (const auto ext : {L".md", L".markdown", L".mkd"}) {
             Expect(Registry(fixture, caps + L"\\FileAssociations", ext) == id, "File association missing");
             Expect(HasValue(fixture, classes + ext + L"\\OpenWithProgids", id.c_str()), "OpenWith entry missing");

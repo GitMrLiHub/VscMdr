@@ -6,27 +6,49 @@ export class FindController {
   private revision = 0;
   private capped = false;
   private timer?: ReturnType<typeof setTimeout>;
+  private composing = false;
+  private dirty = true;
   private query = document.getElementById('query') as HTMLInputElement;
   private count = document.getElementById('find-count')!;
   private bar = document.getElementById('findbar')!;
   private layer = document.getElementById('find-layer')!;
   constructor(private content: HTMLElement, private scroll: HTMLElement, private userNavigation: () => void) {
-    this.query.addEventListener('input', () => { clearTimeout(this.timer); this.timer = setTimeout(() => { void this.calculate(true); }, 120); });
+    const schedule = () => {
+      clearTimeout(this.timer); this.revision++;
+      if (this.composing) return;
+      this.timer = setTimeout(() => { void this.calculate(true); }, 120);
+    };
+    this.query.addEventListener('compositionstart', () => { this.composing = true; clearTimeout(this.timer); this.revision++; });
+    this.query.addEventListener('compositionend', () => { this.composing = false; schedule(); });
+    this.query.addEventListener('input', schedule);
     document.getElementById('case-sensitive')!.addEventListener('change', () => { void this.calculate(true); });
     document.getElementById('find-next')!.addEventListener('click', () => this.move(1));
     document.getElementById('find-previous')!.addEventListener('click', () => this.move(-1));
     document.getElementById('find-close')!.addEventListener('click', () => this.close());
-    this.query.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); this.move(event.shiftKey ? -1 : 1); } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); } });
+    this.query.addEventListener('keydown', event => { if (event.isComposing || this.composing) return; if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); this.move(event.shiftKey ? -1 : 1); } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); } });
   }
-  open(): void { this.bar.hidden = false; this.query.focus(); this.query.select?.(); }
+  open(): void {
+    const newlyOpened = this.bar.hidden;
+    this.bar.hidden = false;
+    if (newlyOpened) {
+      const selection = window.getSelection?.();
+      const text = selection?.toString() ?? '';
+      if (text && text.length <= 256 && this.content.contains(selection?.anchorNode ?? null) && this.content.contains(selection?.focusNode ?? null)) {
+        this.query.value = text; void this.calculate(true);
+      }
+    }
+    this.query.focus(); this.query.select?.();
+  }
   close(): void { this.bar.hidden = true; this.clear(); this.scroll.focus(); }
-  clear(): void { clearTimeout(this.timer); this.query.value = ''; this.revision++; this.matches = []; this.index = -1; this.count.textContent = ''; this.draw(); }
+  clear(): void { clearTimeout(this.timer); this.composing = false; this.query.value = ''; this.revision++; this.matches = []; this.index = -1; this.count.textContent = ''; this.dirty = true; this.draw(); }
   refresh(): void { void this.calculate(); }
   private async calculate(navigate = false): Promise<void> {
     const revision = ++this.revision; const query = this.query.value;
     const previousIndex = this.index;
-    this.matches = []; this.index = -1; this.draw();
+    if (this.composing) return;
+    this.matches = []; this.index = -1; this.dirty = true; this.draw();
     if (!query) { this.count.textContent = ''; return; }
+    this.count.textContent = '正在查找…';
     const blocks = new Map<HTMLElement, Array<{ node: Text; start: number; end: number }>>();
     const walker = document.createTreeWalker(this.content, 4);
     let count = 0, node: Node | null;
@@ -44,7 +66,9 @@ export class FindController {
     if (revision !== this.revision) return;
     const sensitive = (document.getElementById('case-sensitive') as HTMLInputElement).checked;
     let capped = false;
+    let scanned = 0;
     for (const [element, segments] of blocks) {
+      if (revision !== this.revision) return;
       const text = segments.map(s => s.node.textContent).join('');
       for (const hit of literalMatches(text, query, sensitive, 5001)) {
         if (this.matches.length >= 5000) { capped = true; break; }
@@ -62,28 +86,30 @@ export class FindController {
         this.matches.push({ range, element });
       }
       if (capped) break;
+      if (++scanned % 128 === 0) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }
     if (revision !== this.revision) return;
     this.capped = capped;
     this.index = this.matches.length ? navigate ? 0 : Math.max(0, Math.min(previousIndex, this.matches.length - 1)) : -1;
     this.count.textContent = capped ? '超过 5,000 处，请缩小关键词' : this.matches.length ? (this.index + 1) + ' / ' + this.matches.length : '未找到';
     if (navigate && this.matches.length) { this.userNavigation(); this.reveal(this.matches[0]); }
-    this.draw();
+    this.dirty = true; this.draw();
   }
   move(direction: number): void {
-    if (!this.matches.length) return;
+    if (this.composing || !this.matches.length) return;
+    const wrapped = this.index + direction < 0 || this.index + direction >= this.matches.length;
     this.userNavigation(); this.index = (this.index + direction + this.matches.length) % this.matches.length;
     const match = this.matches[this.index];
     this.reveal(match);
-    this.count.textContent = (this.index + 1) + (this.capped ? ' / 超过 5,000' : ' / ' + this.matches.length);
-    this.draw();
+    this.count.textContent = (this.index + 1) + (this.capped ? ' / 超过 5,000' : ' / ' + this.matches.length) + (wrapped ? ' · 已回绕' : '');
+    this.dirty = true; this.draw();
   }
   private reveal(match: Match): void {
     const rect = match.range?.getClientRects?.()[0];
     if (!rect || !rect.height) { match.element.scrollIntoView({ block: 'center' }); return; }
     const viewport = this.scroll.getBoundingClientRect();
     this.scroll.scrollTop += rect.top - viewport.top - Math.max(0, this.scroll.clientHeight - rect.height) / 2;
-    const code = match.element.closest('pre');
+    const code = match.element.closest('pre,table');
     if (code && code.scrollWidth > code.clientWidth) {
       const bounds = code.getBoundingClientRect();
       if (rect.left < bounds.left || rect.right > bounds.right) code.scrollLeft += rect.left - bounds.left - 16;
@@ -92,8 +118,10 @@ export class FindController {
   draw(): void {
     const css = (globalThis as any).CSS, Highlight = (globalThis as any).Highlight;
     if (css?.highlights && Highlight) {
+      if (!this.dirty) return;
       css.highlights.set('vscmdr-find', new Highlight(...this.matches.flatMap(m => m.range ? [m.range] : [])));
       css.highlights.set('vscmdr-current', new Highlight(...(this.matches[this.index]?.range ? [this.matches[this.index].range] : [])));
+      this.dirty = false;
       return;
     }
     this.layer.replaceChildren();

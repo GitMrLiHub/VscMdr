@@ -1,4 +1,4 @@
-# VscMdr 阅读扩展 0.3.7
+# VscMdr 阅读扩展 0.4.0
 
 本目录包含单窗口 Markdown 只读扩展和阅读页面。Windows 入口由上级 `launcher` 的原生 EXE 提供，运行方法见 [使用说明](../USAGE.md)。
 
@@ -18,6 +18,8 @@
 
 ## 构建和启动
 
+0.4.0 增加应用和 Markdown 图标、大文档自动模式、整栏大纲收展、中文查找和最近记录管理。专用界面的提示及图标配置通过独立迁移标记更新，保留既有阅读偏好。
+
 在仓库根目录执行：
 
 ~~~powershell
@@ -33,22 +35,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File prototype/scripts/start.
 先构建发行包，再执行：
 
 ~~~powershell
-npm --prefix prototype test
+npm --prefix prototype run test:critical
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-launcher.ps1 -TestRegistration
 $env:VSCMDR_TEST_CODE = 'C:/实际目录/Microsoft VS Code/Code.exe'
-node tests/slim.cjs
+node tests/polish.cjs
 ~~~
 
-单元检查包含模拟 VS Code、真实文件、Worker、DOM 和原生入口拒绝场景；实机检查通过真实 Chromium 页面验证运行行为。不要把两种结果混为全部平台兼容性。
+上述命令只执行本阶段关键项。`test:critical` 覆盖真实大文件、取消、编码保存、配置隔离和关键 DOM 交互；`tests/polish.cjs` 在真实 VS Code 窗口验证关键界面。完整历史套件仍可按需使用 `npm --prefix prototype test`，本阶段按用户要求不执行全面测试。
 
 ## 源码入口
 
 - [bootstrap.ts](src/bootstrap.ts)：只读 Provider、命令、专用环境识别。
 - [reader-provider.ts](src/reader-provider.ts)：同窗文件路由、页面、刷新、资源与历史。
+- [resource-queue.ts](src/resource-queue.ts)：活动文档优先的有界图片读取队列。
 - [reading-state.ts](src/reading-state.ts)：VS Code globalState 中的有界阅读状态。
 - [files.ts](src/files.ts)：本地路径、编码、有界读取和图片检查。
 - [rendering/pipeline.ts](src/rendering/pipeline.ts)：Markdown、清洗、标题和稳定块映射。
 - [ui](src/ui/)：页面、大纲、查找、设置和位置恢复。
 - [profile-defaults.json](profile-defaults.json)：专用工作台默认值。
 
-旧原型文档的源码附录作为历史快照保留，停止全量同步。当前实现与证据见 [轻量封装编码与验证报告](../docs/VscMdr_轻量封装编码与验证报告_v0.3.md)。
+旧原型文档的源码附录作为历史快照保留，停止全量同步。当前实现与证据见 [0.4.0 阅读完善实现说明](../docs/VscMdr_阅读完善实现说明_v0.4.0.md)。

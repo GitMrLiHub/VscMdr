@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { imageSize } from 'image-size';
 import { createHash } from 'node:crypto';
 import iconv from 'iconv-lite';
-import { MAX_DOCUMENT_BYTES, SOFT_DOCUMENT_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, MAX_LINE_LENGTH } from './limits';
+import { MAX_DOCUMENT_BYTES, SOFT_DOCUMENT_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, MAX_LINE_LENGTH, MAX_TEXT_CHARACTERS, MAX_LARGE_LINE_BYTES } from './limits';
 import type { TextEncoding } from './models';
 
 const supported = new Set(['.md', '.markdown', '.mkd']);
@@ -64,13 +64,12 @@ export async function readBounded(filePath: string, limit: number, signal?: Abor
   }
 }
 
-export async function readMarkdownDetailed(filePath: string, signal?: AbortSignal, encoding: TextEncoding = 'utf-8', allowLarge = false): Promise<{ text: string; encoding: TextEncoding; fingerprint: string; bytes: number }> {
+export async function readMarkdownDetailed(filePath: string, signal?: AbortSignal, encoding: TextEncoding = 'utf-8'): Promise<{ text: string; encoding: TextEncoding; fingerprint: string; bytes: number; large: boolean }> {
   checkCancelled(signal); assertLocalPath(filePath);
   const info = await stat(filePath);
-  if (info.size > MAX_DOCUMENT_BYTES) throw new Error('文件超过当前原型的读取上限。');
-  if (info.size > SOFT_DOCUMENT_BYTES && !allowLarge) throw new Error('INPUT_LIMIT：文档超过 20 MiB，请选择“受控继续”或取消。');
+  if (info.size > MAX_DOCUMENT_BYTES) throw new Error('文件超过当前支持的 64 MiB 上限。');
   const bytes = await readBounded(filePath, MAX_DOCUMENT_BYTES, signal);
-  if (bytes.length > SOFT_DOCUMENT_BYTES && !allowLarge) throw new Error('INPUT_LIMIT：文档超过 20 MiB，请选择“受控继续”或取消。');
+  let large = bytes.length > SOFT_DOCUMENT_BYTES;
   let text: string;
   try {
     try { text = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
@@ -84,16 +83,17 @@ export async function readMarkdownDetailed(filePath: string, signal?: AbortSigna
   }
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   if (text.includes('\0')) throw new Error('文件包含二进制内容，无法作为 Markdown 阅读。');
-  if (text.length > 32_000_000) throw new Error('解码后文字超过字符上限。');
-  const lineLimit = allowLarge ? 1024 * 1024 : MAX_LINE_LENGTH;
+  if (text.length > MAX_TEXT_CHARACTERS) throw new Error('解码后文字超过字符上限。');
   let lineBytes = 0;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
     if (code === 10 || code === 13) { lineBytes = 0; continue; }
     lineBytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code >= 0xd800 && code <= 0xdbff && index + 1 < text.length && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff ? (index++, 4) : 3;
-    if (lineBytes > lineLimit) throw new Error('INPUT_LIMIT：文档存在超长单行，请选择“受控继续”或取消。');
+    if (lineBytes > MAX_LINE_LENGTH) large = true;
+    if (lineBytes > MAX_LARGE_LINE_BYTES) throw new Error('单行超过当前支持的 1 MiB 上限。');
+    if ((index & 0xffff) === 0) checkCancelled(signal);
   }
-  return { text, encoding, fingerprint: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+  return { text, encoding, fingerprint: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, large };
 }
 export async function readMarkdown(filePath: string, signal?: AbortSignal): Promise<string> { return (await readMarkdownDetailed(filePath, signal)).text; }
 

@@ -261,7 +261,7 @@ test('reads and renders the actual specification documents without changing hash
     const before = hash(await fs.readFile(file));
     const markdown = await core.readMarkdown(file);
     const rendered = await core.renderMarkdown(workerPath, markdown);
-    assert(rendered.html.length > 0);
+    assert(rendered.html.length > 0 || rendered.fragments?.length > 0);
     assert.equal(hash(await fs.readFile(file)), before);
   }
   assert.deepEqual(await fs.readdir(root), beforeNames);

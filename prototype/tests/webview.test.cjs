@@ -6,12 +6,14 @@ const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 const { createHost, projectRoot } = require('./helpers.cjs');
 
-async function page(t, home = false) {
+async function page(t, home = false, savedState) {
   const host = await createHost(t);
   host.commands.get('vscmdr.home')();
   const panel = host.panels[0];
   const html = panel.webview.html.replace('data-home="true"', 'data-home="' + home + '"');
   const { window, document } = parseHTML(html);
+  window.innerWidth = 1200;
+  let viewState = savedState;
   Object.defineProperty(Object.getPrototypeOf(document.getElementById('encoding')), 'value', {
     configurable: true,
     get() { return this.querySelector('option[selected]')?.value ?? this.querySelector('option')?.value ?? ''; },
@@ -26,6 +28,7 @@ async function page(t, home = false) {
     clientHeight: { get: () => 1000, configurable: true }
   });
   body.scrollTop = 0;
+  document.getElementById('outline-pane').scrollTop = 0;
   window.HTMLElement.prototype.scrollIntoView = function() { if (this.closest('#document')) body.scrollTop = 800; };
   const timers = new Set();
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
@@ -35,10 +38,11 @@ async function page(t, home = false) {
     HTMLInputElement: window.HTMLInputElement, HTMLSelectElement: window.HTMLSelectElement,
     // Layout and theme mutation delivery are browser concerns; use an explicit observer stub.
     MutationObserver: class { observe() {} disconnect() {} },
+    CSS: { escape: value => value.replace(/[^a-z0-9_-]/gi, character => '\\' + character) },
     requestAnimationFrame: callback => { frames.push(callback); return frames.length; },
     setTimeout: (callback, delay) => { const timer = setTimeout(callback, delay); timers.add(timer); return timer; },
     clearTimeout,
-    acquireVsCodeApi() { acquisitions++; return { postMessage: value => sent.push(value) }; }
+    acquireVsCodeApi() { acquisitions++; return { postMessage: value => sent.push(value), getState: () => viewState, setState: value => { viewState = JSON.parse(JSON.stringify(value)); } }; }
   });
   const send = message => {
     const event = new window.Event('message');
@@ -47,6 +51,7 @@ async function page(t, home = false) {
   };
   return {
     window, document, body, sent, html, token: panel.token,
+    get viewState() { return viewState; },
     get acquisitions() { return acquisitions; }, send,
     flush() { for (const callback of frames.splice(0)) callback(); }
   };
@@ -224,4 +229,54 @@ test('clearing a search at the final async scan boundary cannot revive old match
   ui.send({ type: 'viewState', active: false }); ui.flush(); await new Promise(resolve => setImmediate(resolve));
   ui.document.getElementById('find-next').click();
   assert.equal(query.value, ''); assert.equal(ui.document.getElementById('find-count').textContent, '');
+});
+
+test('critical: sidebar collapse retains width and narrow overlay does not overwrite the wide preference', async t => {
+  const ui = await page(t), { defaults } = require('../dist/core.cjs');
+  ui.send({ type: 'bootstrap', state: { preferences: { ...defaults, outlineWidthPx: 360 }, preferencesRevision: 1, recent: [], closed: [] } });
+  ui.send({ type: 'render', payload: payload() }); ui.flush();
+  ui.document.getElementById('outline-close').click();
+  assert.equal(ui.document.documentElement.dataset.outline, 'false');
+  assert.equal(ui.document.getElementById('outline-pane').inert, true);
+  assert.equal(ui.document.documentElement.style.getPropertyValue('--outline-width'), '360px');
+  ui.document.getElementById('outline-open').click();
+  assert.equal(ui.document.documentElement.dataset.outline, 'true');
+  const patches = ui.sent.filter(m => m.type === 'preferences').length;
+  ui.window.innerWidth = 600; ui.window.dispatchEvent(new ui.window.Event('resize'));
+  ui.document.getElementById('outline-open').click();
+  assert.equal(ui.document.getElementById('outline-pane').getAttribute('aria-modal'), 'true');
+  assert.equal(ui.body.inert, true);
+  ui.document.getElementById('outline-close').click();
+  assert.equal(ui.body.inert, false);
+  assert.equal(ui.sent.filter(m => m.type === 'preferences').length, patches);
+});
+
+test('critical: saving a reading position does not overwrite collapsed outline state across page recreation', async t => {
+  const ui = await page(t);
+  const sample = { ...payload(), headings: [{id:'parent',text:'Parent',level:1,line:0},{id:'child',text:'Child',level:2,line:2}] };
+  ui.send({ type: 'render', payload: structuredClone(sample) }); ui.flush();
+  ui.document.getElementById('collapse-all').click();
+  ui.window.dispatchEvent(new ui.window.Event('blur'));
+  assert.deepEqual(ui.viewState.outline.expanded, []);
+  assert(ui.viewState.position);
+  const reopened = await page(t, false, ui.viewState);
+  reopened.send({ type: 'render', payload: structuredClone(sample) }); reopened.flush();
+  assert(reopened.document.querySelector('button[data-heading="child"]').closest('[hidden]'));
+});
+
+test('critical: Chinese composition does not navigate until committed and the native next-match action cycles once', async t => {
+  const ui = await page(t);
+  ui.send({ type: 'render', payload: { ...payload(), html: '<p>中文查找</p><p>中文查找</p>', headings: [] } }); ui.flush();
+  ui.send({ type: 'ui', action: 'find' });
+  const query = ui.document.getElementById('query');
+  query.dispatchEvent(new ui.window.Event('compositionstart')); query.value = '中文';
+  query.dispatchEvent(new ui.window.Event('input'));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(ui.body.scrollTop, 0);
+  assert.equal(ui.document.getElementById('find-count').textContent, '');
+  query.dispatchEvent(new ui.window.Event('compositionend'));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(ui.document.getElementById('find-count').textContent, '1 / 2');
+  ui.send({ type: 'ui', action: 'findNext' });
+  assert.equal(ui.document.getElementById('find-count').textContent, '2 / 2');
 });

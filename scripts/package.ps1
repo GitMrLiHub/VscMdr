@@ -27,9 +27,10 @@ Copy-Item -LiteralPath (Join-Path $vscRoot 'prototype\package.json') -Destinatio
 foreach ($vscFile in @('extension.cjs','render-worker.cjs')) {
     Copy-Item -LiteralPath (Join-Path $vscRoot ('prototype\dist\' + $vscFile)) -Destination (Join-Path $vscExtension 'dist')
 }
-foreach ($vscFile in @('main.js','reader.css','code-light.css','code-dark.css')) {
+foreach ($vscFile in @('main.js','reader.css','code-light.css','code-dark.css','markdown.svg')) {
     Copy-Item -LiteralPath (Join-Path $vscRoot ('prototype\dist\webview\' + $vscFile)) -Destination (Join-Path $vscExtension 'dist\webview')
 }
+Copy-Item -LiteralPath (Join-Path $vscRoot 'prototype\icons') -Destination (Join-Path $vscExtension 'icons') -Recurse
 [IO.File]::WriteAllText((Join-Path $vscExtension 'build.id'), [guid]::NewGuid().ToString('N'), [Text.UTF8Encoding]::new($false))
 New-Item -ItemType Directory -Force -Path (Join-Path $vscOutput 'defaults') | Out-Null
 Copy-Item -LiteralPath (Join-Path $vscRoot 'prototype\profile-defaults.json') -Destination (Join-Path $vscOutput 'defaults\settings.json')

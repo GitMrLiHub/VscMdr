@@ -21,8 +21,8 @@
 #include <wrl/wrappers/corewrappers.h>
 
 namespace fs = std::filesystem;
-constexpr wchar_t Version[] = L"0.3.7";
-constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.3.7";
+constexpr wchar_t Version[] = L"0.4.0";
+constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.4.0";
 struct Failure { std::wstring message; };
 [[noreturn]] void Fail(const std::wstring& text) { throw Failure{text}; }
 std::wstring Env(const wchar_t* name) {
@@ -298,7 +298,7 @@ void Shortcut(const std::wstring& program, bool remove, const std::wstring& argu
                 }
             }
             if (remove) { if (ours) fs::remove(file); }
-            else if (!fs::exists(file) || ours || managed) { link->SetPath(program.c_str()); link->SetArguments(arguments.c_str()); link->SetWorkingDirectory(fs::path(program).parent_path().c_str()); link->SetDescription(L"VscMdr Markdown 只读阅读器"); persistence->Save(file.c_str(), TRUE); }
+            else if (!fs::exists(file) || ours || managed) { link->SetPath(program.c_str()); link->SetArguments(arguments.c_str()); link->SetIconLocation(program.c_str(), 0); link->SetWorkingDirectory(fs::path(program).parent_path().c_str()); link->SetDescription(L"VscMdr Markdown 只读阅读器"); persistence->Save(file.c_str(), TRUE); }
             persistence->Release();
         }
         link->Release();
@@ -325,7 +325,7 @@ void RegisterApplication(HKEY root, const std::wstring& program, const std::wstr
             DeleteRegistryTree(root, base + id);
         }
     } else {
-        SetRegistry(root, base + id, nullptr, L"VscMdr Markdown 文档"); SetRegistry(root, base + id + L"\\DefaultIcon", nullptr, icon);
+        SetRegistry(root, base + id, nullptr, L"VscMdr Markdown 文档"); SetRegistry(root, base + id + L"\\DefaultIcon", nullptr, Quote(program) + L",1");
         SetRegistry(root, base + id + L"\\Application", L"ApplicationName", L"VscMdr");
         SetRegistry(root, base + id + L"\\Application", L"ApplicationIcon", icon);
         SetRegistry(root, base + id + L"\\shell\\open", L"MultiSelectModel", L"Document"); SetRegistry(root, base + id + L"\\shell\\open\\command", nullptr, command);
