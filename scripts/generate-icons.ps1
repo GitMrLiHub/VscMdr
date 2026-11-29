@@ -10,7 +10,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
-public static class VscMdrIconWriter {
+public static class VscMdRIconWriter {
   static PointF[] Points(params float[] p) {
     var result = new PointF[p.Length / 2];
     for (int i = 0; i < result.Length; i++) result[i] = new PointF(p[i * 2], p[i * 2 + 1]);
@@ -63,6 +63,6 @@ public static class VscMdrIconWriter {
   }
 }
 '@
-[VscMdrIconWriter]::Write((Join-Path $vscIconDirectory 'vscmdr.ico'), $true)
-[VscMdrIconWriter]::Write((Join-Path $vscIconDirectory 'markdown.ico'), $false)
+[VscMdRIconWriter]::Write((Join-Path $vscIconDirectory 'vscmdr.ico'), $true)
+[VscMdRIconWriter]::Write((Join-Path $vscIconDirectory 'markdown.ico'), $false)
 Write-Output 'Generated application and Markdown icons (16-256 px).'

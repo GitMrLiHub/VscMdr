@@ -8,6 +8,9 @@ export class FindController {
   private timer?: ReturnType<typeof setTimeout>;
   private composing = false;
   private dirty = true;
+  private suspended = false;
+  private calculating = false;
+  private pendingDirection = 0;
   private query = document.getElementById('query') as HTMLInputElement;
   private count = document.getElementById('find-count')!;
   private bar = document.getElementById('findbar')!;
@@ -40,14 +43,18 @@ export class FindController {
     this.query.focus(); this.query.select?.();
   }
   close(): void { this.bar.hidden = true; this.clear(); this.scroll.focus(); }
-  clear(): void { clearTimeout(this.timer); this.composing = false; this.query.value = ''; this.revision++; this.matches = []; this.index = -1; this.count.textContent = ''; this.dirty = true; this.draw(); }
+  clear(): void { clearTimeout(this.timer); this.composing = false; this.query.value = ''; this.revision++; this.matches = []; this.index = -1; this.pendingDirection = 0; this.calculating = false; this.count.textContent = ''; this.dirty = true; this.draw(); }
   refresh(): void { void this.calculate(); }
+  suspend(): void { this.suspended = true; this.revision++; clearTimeout(this.timer); this.matches = []; this.pendingDirection = 0; this.calculating = false; this.dirty = true; this.draw(); }
+  resume(): void { this.suspended = false; void this.calculate(); }
   private async calculate(navigate = false): Promise<void> {
+    if (this.suspended) return;
+    this.calculating = true;
     const revision = ++this.revision; const query = this.query.value;
     const previousIndex = this.index;
     if (this.composing) return;
     this.matches = []; this.index = -1; this.dirty = true; this.draw();
-    if (!query) { this.count.textContent = ''; return; }
+    if (!query) { this.calculating = false; this.pendingDirection = 0; this.count.textContent = ''; return; }
     this.count.textContent = '正在查找…';
     const blocks = new Map<HTMLElement, Array<{ node: Text; start: number; end: number }>>();
     const walker = document.createTreeWalker(this.content, 4);
@@ -55,7 +62,7 @@ export class FindController {
     while ((node = walker.nextNode())) {
       if (revision !== this.revision) return;
       const parent = node.parentElement;
-      if (!parent || parent.closest('button,[hidden],script,style,select,input,[aria-hidden="true"]')) continue;
+      if (!parent || parent.closest('button,[data-reader-control],[hidden],script,style,select,input,[aria-hidden="true"]')) continue;
       const collapsed = parent.closest('details:not([open])');
       if (collapsed && !parent.closest('summary')) continue;
       const block = parent.closest<HTMLElement>('p,li,td,th,pre,summary,h1,h2,h3,h4,h5,h6') ?? parent.closest<HTMLElement>('[data-reader-block]') ?? parent;
@@ -94,11 +101,15 @@ export class FindController {
     this.count.textContent = capped ? '超过 5,000 处，请缩小关键词' : this.matches.length ? (this.index + 1) + ' / ' + this.matches.length : '未找到';
     if (navigate && this.matches.length) { this.userNavigation(); this.reveal(this.matches[0]); }
     this.dirty = true; this.draw();
+    this.calculating = false;
+    if (this.pendingDirection) { const direction = this.pendingDirection; this.pendingDirection = 0; this.move(direction); }
   }
   move(direction: number): void {
-    if (this.composing || !this.matches.length) return;
+    if (this.composing || this.suspended) return;
+    if (this.calculating) { this.pendingDirection = Math.max(-100, Math.min(100, this.pendingDirection + direction)); return; }
+    if (!this.matches.length) return;
     const wrapped = this.index + direction < 0 || this.index + direction >= this.matches.length;
-    this.userNavigation(); this.index = (this.index + direction + this.matches.length) % this.matches.length;
+    this.userNavigation(); this.index = ((this.index + direction) % this.matches.length + this.matches.length) % this.matches.length;
     const match = this.matches[this.index];
     this.reveal(match);
     this.count.textContent = (this.index + 1) + (this.capped ? ' / 超过 5,000' : ' / ' + this.matches.length) + (wrapped ? ' · 已回绕' : '');
@@ -109,7 +120,7 @@ export class FindController {
     if (!rect || !rect.height) { match.element.scrollIntoView({ block: 'center' }); return; }
     const viewport = this.scroll.getBoundingClientRect();
     this.scroll.scrollTop += rect.top - viewport.top - Math.max(0, this.scroll.clientHeight - rect.height) / 2;
-    const code = match.element.closest('pre,table');
+    const code = match.element.closest('pre,.table-scroll');
     if (code && code.scrollWidth > code.clientWidth) {
       const bounds = code.getBoundingClientRect();
       if (rect.left < bounds.left || rect.right > bounds.right) code.scrollLeft += rect.left - bounds.left - 16;

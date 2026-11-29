@@ -1,4 +1,4 @@
-#define wWinMain VscMdrLauncherEntry
+#define wWinMain VscMdRLauncherEntry
 #include "../launcher/main.cpp"
 #undef wWinMain
 #include <iostream>
@@ -8,20 +8,20 @@ bool HasValue(HKEY root, const std::wstring& key, const wchar_t* name) {
     DWORD size = 0; return RegGetValueW(root, key.c_str(), name, RRF_RT_ANY, nullptr, nullptr, &size) == ERROR_SUCCESS;
 }
 int wmain() {
-    const auto sandbox = L"Software\\VscMdr.RegistrationTests\\Run-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    const auto sandbox = L"Software\\VscMdR.RegistrationTests\\Run-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
     HKEY fixture = nullptr; int result = 0;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, sandbox.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &fixture, nullptr) != ERROR_SUCCESS) return 1;
     try {
         const std::wstring classes = L"Software\\Classes\\", caps = L"Software\\VscMdr\\Capabilities", apps = L"Software\\RegisteredApplications", id = L"VscMdr.Markdown";
         const std::wstring choice = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.md\\UserChoice";
-        const std::wstring first = L"C:\\安装 目录\\VscMdr.exe", next = L"D:\\应用 新版\\VscMdr.exe", args = L"--data-dir " + Quote(L"D:\\阅读 数据");
+        const std::wstring first = L"C:\\安装 目录\\VscMdR.exe", next = L"D:\\应用 新版\\VscMdR.exe", args = L"--data-dir " + Quote(L"D:\\阅读 数据");
         SetRegistry(fixture, choice, L"ProgId", L"Existing.Reader"); SetRegistry(fixture, choice, L"Hash", L"unchanged");
         SetRegistry(fixture, classes + L".md", nullptr, L"Existing.Reader");
         SetRegistry(fixture, classes + L".md\\OpenWithProgids", L"Other.Reader", L"");
         SetRegistry(fixture, apps, L"Other.Reader", L"Software\\Other.Reader\\Capabilities");
         RegisterApplication(fixture, first, args, false);
         Expect(Registry(fixture, apps, L"VscMdr") == caps, "RegisteredApplications missing");
-        Expect(Registry(fixture, caps, L"ApplicationName") == L"VscMdr", "ApplicationName missing");
+        Expect(Registry(fixture, caps, L"ApplicationName") == L"VscMdR", "ApplicationName missing");
         Expect(!Registry(fixture, caps, L"ApplicationDescription").empty(), "Description missing");
         Expect(Registry(fixture, caps, L"ApplicationIcon") == Quote(first) + L",0", "Icon path not quoted");
         Expect(Registry(fixture, classes + id + L"\\DefaultIcon") == Quote(first) + L",1", "Document icon must use its own resource group");
@@ -53,6 +53,18 @@ int wmain() {
         Expect(HasValue(fixture, apps, L"Other.Reader") && HasValue(fixture, classes + L".md\\OpenWithProgids", L"Other.Reader"), "Other application was removed");
         Expect(Registry(fixture, choice, L"ProgId") == L"Existing.Reader" && Registry(fixture, choice, L"Hash") == L"unchanged", "Unregister changed UserChoice");
         std::cout << "PASS unregister removes only owned entries and preserves other apps and user choice\n";
+        const std::wstring legacyProgram = L"C:\\安装 目录\\VscMdr.exe";
+        SetRegistry(fixture, choice, L"ProgId", L"VscMdr.Markdown");
+        RegisterApplication(fixture, legacyProgram, args, false);
+        SetRegistry(fixture, caps, L"ApplicationName", L"VscMdr");
+        RegisterApplication(fixture, first, args, false);
+        Expect(Registry(fixture, caps, L"ApplicationName") == L"VscMdR", "Renamed application label did not update");
+        Expect(Registry(fixture, choice, L"ProgId") == L"VscMdr.Markdown" && Registry(fixture, choice, L"Hash") == L"unchanged", "Rename changed the stored UserChoice identity");
+        RegisterApplication(fixture, legacyProgram, args, false);
+        RegisterApplication(fixture, first, args, true);
+        Expect(Registry(fixture, classes + id + L"\\shell\\open\\command").empty(), "Casing-only executable rename prevented unregister");
+        SetRegistry(fixture, choice, L"ProgId", L"Existing.Reader");
+        std::cout << "PASS rename updates labels, preserves legacy identity and handles old executable casing\n";
         RegisterApplication(fixture, next, args, true);
         Expect(Registry(fixture, classes + L".md") == L"Existing.Reader", "Idempotent unregister changed defaults");
         std::cout << "PASS unregistering an absent registration is harmless\n";

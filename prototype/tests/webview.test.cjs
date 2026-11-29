@@ -280,3 +280,63 @@ test('critical: Chinese composition does not navigate until committed and the na
   ui.send({ type: 'ui', action: 'findNext' });
   assert.equal(ui.document.getElementById('find-count').textContent, '2 / 2');
 });
+
+test('optimization: fresh streamed content appears before completion and requests one batch at a time', async t => {
+  const ui = await page(t);
+  ui.send({ type: 'render', payload: { ...payload(), html: '', stream: { fragments: 2 } } });
+  assert.equal(ui.sent.findLast(m => m.type === 'renderChunkRequest').offset, 0);
+  ui.send({ type: 'renderChunk', version: 1, offset: 0, fragments: ['<h1>First screen</h1>'], nextOffset: 1, done: false });
+  ui.flush(); ui.flush();
+  assert.match(ui.body.textContent, /First screen/);
+  ui.send({ type: 'ui', action: 'find' });
+  assert.equal(ui.document.getElementById('findbar').hidden, true);
+  assert(ui.sent.some(m => m.type === 'firstPaint' && m.version === 1));
+  assert(!ui.sent.some(m => m.type === 'rendered'));
+  assert.equal(ui.sent.findLast(m => m.type === 'renderChunkRequest').offset, 1);
+  ui.send({ type: 'renderChunk', version: 1, offset: 0, fragments: ['<p>Duplicate</p>'], nextOffset: 1, done: false });
+  ui.flush(); assert.doesNotMatch(ui.body.textContent, /Duplicate/);
+  ui.send({ type: 'renderChunk', version: 1, offset: 1, fragments: ['<p>Last screen</p>'], nextOffset: 2, done: true });
+  ui.flush(); ui.flush();
+  assert.match(ui.body.textContent, /Last screen/);
+  assert.equal(ui.document.getElementById('findbar').hidden, false);
+  assert.equal(ui.sent.filter(m => m.type === 'rendered').length, 1);
+});
+
+test('optimization: refresh staging preserves the old body and code actions when a stream is cancelled', async t => {
+  const ui = await page(t);
+  ui.send({ type: 'render', payload: payload(1, 'Old body') }); ui.flush();
+  ui.send({ type: 'loading', version: 2 });
+  ui.send({ type: 'render', payload: { ...payload(2), html: '', stream: { fragments: 2 } } });
+  ui.send({ type: 'renderChunk', version: 2, offset: 0, fragments: ['<h1>Incomplete replacement</h1>'], nextOffset: 1, done: false });
+  ui.flush(); assert.match(ui.body.textContent, /Old body/);
+  assert.doesNotMatch(ui.body.textContent, /Incomplete replacement/);
+  ui.document.querySelector('button[data-copy-id]').click();
+  assert.equal(ui.sent.findLast(m => m.type === 'copy').version, 1);
+  ui.send({ type: 'error', version: 2, message: 'Cancelled', stale: true });
+  ui.send({ type: 'renderChunk', version: 2, offset: 1, fragments: ['<p>Late result</p>'], nextOffset: 2, done: true });
+  ui.flush(); assert.match(ui.body.textContent, /Old body/); assert.doesNotMatch(ui.body.textContent, /Late result/);
+});
+
+test('optimization: saved reading positions suppress partial top-of-document display', async t => {
+  const position = { sequence: 1, blockOffsetRatio: 0, progressRatio: 0.6 };
+  const ui = await page(t, false, { position });
+  ui.send({ type: 'render', payload: { ...payload(), html: '', position, stream: { fragments: 2 } } });
+  ui.send({ type: 'renderChunk', version: 1, offset: 0, fragments: ['<h1>Partial top</h1>'], nextOffset: 1, done: false });
+  ui.flush(); assert.doesNotMatch(ui.body.textContent, /Partial top/);
+  ui.send({ type: 'renderChunk', version: 1, offset: 1, fragments: ['<p>Restored document</p>'], nextOffset: 2, done: true });
+  ui.flush(); ui.flush();
+  assert.match(ui.body.textContent, /Restored document/); assert.equal(ui.body.scrollTop, 1200);
+});
+
+test('optimization: a hidden outline and recent drawer build their rows only when opened', async t => {
+  const ui = await page(t), { defaults } = require('../dist/core.cjs');
+  ui.send({ type: 'bootstrap', state: { preferences: { ...defaults, outlineVisible: false }, preferencesRevision: 2,
+    recent: [{ path: 'C:\\docs\\recent.md' }], closed: [] } });
+  ui.send({ type: 'render', payload: payload() }); ui.flush();
+  assert.equal(ui.document.querySelectorAll('#outline button[data-heading]').length, 0);
+  assert.equal(ui.document.querySelectorAll('#recent-list .recent-row').length, 0);
+  ui.document.getElementById('outline-open').click();
+  assert.equal(ui.document.querySelectorAll('#outline button[data-heading]').length, 1);
+  ui.send({ type: 'ui', action: 'recent' });
+  assert.equal(ui.document.querySelectorAll('#recent-list .recent-row').length, 1);
+});

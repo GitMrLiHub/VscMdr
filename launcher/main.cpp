@@ -21,8 +21,8 @@
 #include <wrl/wrappers/corewrappers.h>
 
 namespace fs = std::filesystem;
-constexpr wchar_t Version[] = L"0.4.0";
-constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.4.0";
+constexpr wchar_t Version[] = L"0.5.0";
+constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.5.0";
 struct Failure { std::wstring message; };
 [[noreturn]] void Fail(const std::wstring& text) { throw Failure{text}; }
 std::wstring Env(const wchar_t* name) {
@@ -64,6 +64,7 @@ fs::path Root(const std::wstring& selected = L"") {
         fs::path result(test); if (!result.is_absolute() || result.wstring().rfind(L"\\\\", 0) == 0) Fail(L"测试目录需要本地绝对路径。"); return result;
     }
     PWSTR location = nullptr; if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &location))) Fail(L"无法确定用户数据目录。");
+    // Keep the established storage identity so existing reading data is reused.
     fs::path result = fs::path(location) / L"VscMdr" / L"slim"; CoTaskMemFree(location); return result;
 }
 std::wstring Lower(std::wstring value) { std::transform(value.begin(), value.end(), value.begin(), [](wchar_t c) { return (wchar_t)towlower(c); }); return value; }
@@ -128,25 +129,33 @@ fs::path Code(const fs::path& root, const std::wstring& selected, bool quiet) {
         if (!validate(file)) Fail(L"所选程序不可用。请选择本地、版本不低于 1.148.0 的 Microsoft VS Code 的 Code.exe。");
         Write(root / L"code-path.txt", Utf8(file.wstring())); return file;
     }
+    const auto saved = Read(root / L"code-path.txt");
+    if (!saved.empty()) { const fs::path file(Wide(saved)); if (validate(file)) return file; }
+    auto remember = [&](const fs::path& file) { Write(root / L"code-path.txt", Utf8(file.wstring())); return file; };
     std::vector<fs::path> candidates;
-    const auto saved = Read(root / L"code-path.txt"); if (!saved.empty()) candidates.emplace_back(Wide(saved));
     if (!Env(L"LOCALAPPDATA").empty()) candidates.push_back(fs::path(Env(L"LOCALAPPDATA")) / L"Programs/Microsoft VS Code/Code.exe");
     if (!Env(L"ProgramFiles").empty()) candidates.push_back(fs::path(Env(L"ProgramFiles")) / L"Microsoft VS Code/Code.exe");
+    for (const auto& file : candidates) if (validate(file)) return remember(file);
     for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
         const auto command = Registry(hive, L"Software\\Classes\\Applications\\Code.exe\\shell\\open\\command");
-        if (!command.empty()) { int count = 0; LPWSTR* args = CommandLineToArgvW(command.c_str(), &count); if (args) { if (count) candidates.emplace_back(args[0]); LocalFree(args); } }
+        if (!command.empty()) {
+            int count = 0; LPWSTR* args = CommandLineToArgvW(command.c_str(), &count);
+            if (args) {
+                fs::path file; if (count) file = args[0]; LocalFree(args);
+                if (!file.empty() && validate(file)) return remember(file);
+            }
+        }
     }
     std::wstring found(32768, L'\0'); DWORD size = SearchPathW(nullptr, L"Code.exe", nullptr, (DWORD)found.size(), found.data(), nullptr);
-    if (size && size < found.size()) { found.resize(size); candidates.emplace_back(found); }
+    if (size && size < found.size()) { found.resize(size); if (validate(found)) return remember(found); }
     found.assign(32768, L'\0'); size = SearchPathW(nullptr, L"code.cmd", nullptr, (DWORD)found.size(), found.data(), nullptr);
-    if (size && size < found.size()) { found.resize(size); candidates.push_back(fs::path(found).parent_path().parent_path() / L"Code.exe"); }
-    for (const auto& file : candidates) if (validate(file)) return file;
+    if (size && size < found.size()) { found.resize(size); const auto file = fs::path(found).parent_path().parent_path() / L"Code.exe"; if (validate(file)) return remember(file); }
     if (!quiet) {
         std::wstring buffer(32768, L'\0'); OPENFILENAMEW dialog{sizeof(dialog)}; dialog.lpstrFilter = L"VS Code (Code.exe)\0Code.exe\0\0";
         dialog.lpstrFile = buffer.data(); dialog.nMaxFile = (DWORD)buffer.size(); dialog.lpstrTitle = L"选择本机 VS Code 1.148.0+ 的 Code.exe"; dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
         if (GetOpenFileNameW(&dialog)) { buffer.resize(wcslen(buffer.c_str())); return Code(root, buffer, true); }
     }
-    Fail(L"没有找到合适的 VS Code。请用 VscMdr.exe --code <Code.exe路径> 指定，或重新启动后选择。");
+    Fail(L"没有找到合适的 VS Code。请用 VscMdR.exe --code <Code.exe路径> 指定，或重新启动后选择。");
 }
 void EnsureInactive(const fs::path& root) {
     const auto marker = Read(root / L"active.pid"); if (marker.empty()) return;
@@ -159,19 +168,33 @@ void EnsureInactive(const fs::path& root) {
             unsigned long long actual = ticks.QuadPart / 10000 - 11644473600000ull;
             running = running && started && (actual > started ? actual - started : started - actual) < 10000;
         }
-        CloseHandle(process); if (running) Fail(L"请先关闭此数据目录下已有的 VscMdr 阅读窗口，再更新或迁移配置。");
+        CloseHandle(process); if (running) Fail(L"请先关闭此数据目录下已有的 VscMdR 阅读窗口，再更新或迁移配置。");
     }
 }
 void RefreshExtensionRegistry(const fs::path& root) {
-    // VS Code scans unpacked extensions only when the default profile catalog
-    // is absent. Keep the previous catalogs as backups instead of editing its
-    // internal JSON schema or touching the extension's persisted reading state.
-    for (const auto& catalog : {root / L"extensions/extensions.json", root / L"user-data/User/extensions.json"}) {
+    // Rescan unpacked extensions after deployment. Keep the previous catalogs
+    // and generated manifest caches as backups instead of editing their JSON
+    // schemas or touching the extension's persisted reading state.
+    std::vector<fs::path> catalogs = {root / L"extensions/extensions.json", root / L"user-data/User/extensions.json"};
+    // A startup scan can still use a generated manifest cache after the profile
+    // catalog is replaced. Back up only user-extension scan caches in this
+    // product profile; leave settings, reading state and builtin caches alone.
+    const auto cacheRoot = root / L"user-data/CachedProfilesData";
+    if (fs::exists(cacheRoot)) {
+        GuardTree(cacheRoot);
+        for (const auto& item : fs::recursive_directory_iterator(cacheRoot)) {
+            if (IsLink(item.path())) Fail(L"专用扩展扫描缓存包含目录链接，请先核对后重试。");
+            const auto name = item.path().filename().wstring();
+            if (name.rfind(L"extensions.user.", 0) == 0 && item.path().extension() == L".cache" && item.is_regular_file())
+                catalogs.push_back(item.path());
+        }
+    }
+    for (const auto& catalog : catalogs) {
         if (!fs::exists(catalog)) continue;
         auto backup = catalog; backup += L".vscmdr-backup";
         GuardTree(catalog); GuardTree(backup);
         if (!fs::is_regular_file(catalog) || !MoveFileExW(catalog.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            Fail(L"无法更新专用阅读扩展登记，请关闭此数据目录下的 VscMdr 窗口后重试。");
+            Fail(L"无法更新专用阅读扩展登记，请关闭此数据目录下的 VscMdR 窗口后重试。");
     }
 }
 std::string JsonPath(const fs::path& file) {
@@ -246,7 +269,7 @@ void Prepare(const fs::path& root, const fs::path& release) {
     const auto settings = current / L"User/settings.json";
     if (!fs::exists(settings)) fs::copy_file(release / L"defaults/settings.json", settings);
     const auto source = release / L"extensions" / Extension, target = root / L"extensions" / Extension;
-    const auto build = Read(source / L"build.id"); if (build.empty()) Fail(L"发行目录不完整，请完整解压 VscMdr。");
+    const auto build = Read(source / L"build.id"); if (build.empty()) Fail(L"发行目录不完整，请完整解压 VscMdR。");
     GuardTree(target);
     const auto deployed = root / L"extension-ready.id"; GuardTree(deployed);
     const bool installed = Read(target / L"build.id") == build;
@@ -283,7 +306,7 @@ std::vector<wchar_t> ChildEnvironment(const fs::path& root) {
 void Shortcut(const std::wstring& program, bool remove, const std::wstring& arguments) {
     for (const KNOWNFOLDERID* id : {&FOLDERID_Desktop, &FOLDERID_Programs}) {
         PWSTR folder = nullptr; if (FAILED(SHGetKnownFolderPath(*id, 0, nullptr, &folder))) continue;
-        fs::path file = fs::path(folder) / L"VscMdr.lnk"; CoTaskMemFree(folder);
+        fs::path file = fs::path(folder) / L"VscMdR.lnk"; CoTaskMemFree(folder);
         IShellLinkW* link = nullptr; if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) continue;
         IPersistFile* persistence = nullptr;
         if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persistence)))) {
@@ -294,11 +317,11 @@ void Shortcut(const std::wstring& program, bool remove, const std::wstring& argu
                     link->GetArguments(currentArguments, 32768);
                     ours = Lower(current) == Lower(program) && std::wstring(currentArguments) == arguments;
                     link->GetDescription(description, 512);
-                    managed = Lower(fs::path(current).filename().wstring()) == L"vscmdr.exe" && std::wstring(description).rfind(L"VscMdr", 0) == 0;
+                    managed = Lower(fs::path(current).filename().wstring()) == L"vscmdr.exe" && Lower(std::wstring(description)).rfind(L"vscmdr", 0) == 0;
                 }
             }
             if (remove) { if (ours) fs::remove(file); }
-            else if (!fs::exists(file) || ours || managed) { link->SetPath(program.c_str()); link->SetArguments(arguments.c_str()); link->SetIconLocation(program.c_str(), 0); link->SetWorkingDirectory(fs::path(program).parent_path().c_str()); link->SetDescription(L"VscMdr Markdown 只读阅读器"); persistence->Save(file.c_str(), TRUE); }
+            else if (!fs::exists(file) || ours || managed) { link->SetPath(program.c_str()); link->SetArguments(arguments.c_str()); link->SetIconLocation(program.c_str(), 0); link->SetWorkingDirectory(fs::path(program).parent_path().c_str()); link->SetDescription(L"VscMdR Markdown 只读阅读器"); persistence->Save(file.c_str(), TRUE); }
             persistence->Release();
         }
         link->Release();
@@ -312,12 +335,13 @@ void DeleteRegistryValue(HKEY root, const std::wstring& key, const wchar_t* name
     const LONG result = RegDeleteKeyValueW(root, key.c_str(), name);
     if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND) Fail(L"无法移除当前用户的打开方式。");
 }
+// Stored registration identifiers also preserve Windows' existing UserChoice.
 void RegisterApplication(HKEY root, const std::wstring& program, const std::wstring& arguments, bool remove) {
     const std::wstring base = L"Software\\Classes\\", id = L"VscMdr.Markdown", capabilities = L"Software\\VscMdr\\Capabilities";
     const auto icon = Quote(program) + L",0";
     const auto command = Quote(program) + (arguments.empty() ? L"" : L" " + arguments) + L" --open \"%1\"";
     if (remove) {
-        if (Registry(root, base + id + L"\\shell\\open\\command") == command) {
+        if (Lower(Registry(root, base + id + L"\\shell\\open\\command")) == Lower(command)) {
             for (const auto ext : {L".md", L".markdown", L".mkd"}) DeleteRegistryValue(root, base + ext + L"\\OpenWithProgids", id.c_str());
             if (Registry(root, L"Software\\RegisteredApplications", L"VscMdr") == capabilities)
                 DeleteRegistryValue(root, L"Software\\RegisteredApplications", L"VscMdr");
@@ -325,12 +349,12 @@ void RegisterApplication(HKEY root, const std::wstring& program, const std::wstr
             DeleteRegistryTree(root, base + id);
         }
     } else {
-        SetRegistry(root, base + id, nullptr, L"VscMdr Markdown 文档"); SetRegistry(root, base + id + L"\\DefaultIcon", nullptr, Quote(program) + L",1");
-        SetRegistry(root, base + id + L"\\Application", L"ApplicationName", L"VscMdr");
+        SetRegistry(root, base + id, nullptr, L"VscMdR Markdown 文档"); SetRegistry(root, base + id + L"\\DefaultIcon", nullptr, Quote(program) + L",1");
+        SetRegistry(root, base + id + L"\\Application", L"ApplicationName", L"VscMdR");
         SetRegistry(root, base + id + L"\\Application", L"ApplicationIcon", icon);
         SetRegistry(root, base + id + L"\\shell\\open", L"MultiSelectModel", L"Document"); SetRegistry(root, base + id + L"\\shell\\open\\command", nullptr, command);
-        SetRegistry(root, capabilities, L"ApplicationName", L"VscMdr");
-        SetRegistry(root, capabilities, L"ApplicationDescription", L"VscMdr Markdown 只读阅读器");
+        SetRegistry(root, capabilities, L"ApplicationName", L"VscMdR");
+        SetRegistry(root, capabilities, L"ApplicationDescription", L"VscMdR Markdown 只读阅读器");
         SetRegistry(root, capabilities, L"ApplicationIcon", icon);
         for (const auto ext : {L".md", L".markdown", L".mkd"}) {
             SetRegistry(root, base + ext + L"\\OpenWithProgids", id.c_str(), L"");
@@ -348,7 +372,7 @@ void Register(bool remove, const std::wstring& dataDirectory) {
 void OpenDefaultSettings() {
     auto open = [](const wchar_t* uri) { return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL)) > 32; };
     if (!open(L"ms-settings:defaultapps?registeredAppUser=VscMdr") && !open(L"ms-settings:defaultapps"))
-        Fail(L"已注册 VscMdr，但无法打开 Windows 设置。请手动进入“设置 > 应用 > 默认应用”，选择 VscMdr。");
+        Fail(L"已注册 VscMdR，但无法打开 Windows 设置。请手动进入“设置 > 应用 > 默认应用”，选择 VscMdR。");
 }
 std::wstring LocalFile(const std::wstring& value) {
     fs::path file = fs::absolute(value).lexically_normal(); const auto full = file.wstring();
@@ -384,7 +408,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             if (static_cast<int>(registration) + static_cast<int>(unregistration) + static_cast<int>(setDefault) != 1 || openSpecified || !inputs.empty() || !selected.empty()) Fail(L"打开方式登记参数不能与其他操作组合。");
             Register(unregistration, dataDirectory);
             if (setDefault) OpenDefaultSettings();
-            else if (!quiet) MessageBoxW(nullptr, unregistration ? L"已移除当前发行路径的打开方式登记。" : L"已注册 VscMdr。可使用 --set-default 或齿轮菜单，在 Windows 设置中选择默认应用。", L"VscMdr", MB_OK);
+            else if (!quiet) MessageBoxW(nullptr, unregistration ? L"已移除当前发行路径的打开方式登记。" : L"已注册 VscMdR。可使用 --set-default 或齿轮菜单，在 Windows 设置中选择默认应用。", L"VscMdR", MB_OK);
             if (SUCCEEDED(com)) CoUninitialize(); return 0;
         }
         if (inputs.size() > 100) Fail(L"一次最多打开 100 个文件。更多文件请分批选择。");
@@ -404,7 +428,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         auto environment = ChildEnvironment(root); STARTUPINFOW startup{sizeof(startup)}; PROCESS_INFORMATION process{};
         if (!CreateProcessW(code.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT, environment.data(), code.parent_path().c_str(), &startup, &process)) Fail(L"无法启动所选 VS Code。");
         CloseHandle(process.hThread); CloseHandle(process.hProcess);
-    } catch (const Failure& error) { result = 4; if (quiet) Output(error.message, true); else MessageBoxW(nullptr, error.message.c_str(), L"VscMdr 无法打开", MB_OK | MB_ICONERROR); }
-    catch (const std::exception& error) { result = 4; std::wstring message = L"无法准备阅读环境："; try { message += Wide(error.what()); } catch (...) { message += L"请检查路径、磁盘空间和目录权限。"; } if (quiet) Output(message, true); else MessageBoxW(nullptr, message.c_str(), L"VscMdr", MB_OK | MB_ICONERROR); }
+    } catch (const Failure& error) { result = 4; if (quiet) Output(error.message, true); else MessageBoxW(nullptr, error.message.c_str(), L"VscMdR 无法打开", MB_OK | MB_ICONERROR); }
+    catch (const std::exception& error) { result = 4; std::wstring message = L"无法准备阅读环境："; try { message += Wide(error.what()); } catch (...) { message += L"请检查路径、磁盘空间和目录权限。"; } if (quiet) Output(message, true); else MessageBoxW(nullptr, message.c_str(), L"VscMdR", MB_OK | MB_ICONERROR); }
     if (owned) ReleaseMutex(mutex); if (mutex) CloseHandle(mutex); if (SUCCEEDED(com)) CoUninitialize(); return result;
 }

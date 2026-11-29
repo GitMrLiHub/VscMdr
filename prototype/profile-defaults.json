@@ -30,7 +30,7 @@
   "chat.disableAIFeatures": true,
   "workbench.activityBar.location": "hidden",
   "workbench.statusBar.visible": false,
-  "window.title": "${activeEditorShort}${separator}VscMdr",
+  "window.title": "${activeEditorShort}${separator}VscMdR",
   "window.menuBarVisibility": "compact",
   "window.commandCenter": false,
   "workbench.settings.applyToAllProfiles": [],

@@ -10,11 +10,12 @@ export interface Preferences {
   outlineExpandDepth: 'all' | number;
   outlineLongTitle: 'wrap' | 'ellipsis';
   outlineFollow: boolean;
+  codeWrap: boolean;
 }
 export const defaults: Preferences = {
   theme: 'system', fontFamily: 'system-ui', fontSizePx: 16, lineHeight: 1.75,
   contentMaxWidthPx: 980, outlineVisible: true, outlineWidthPx: 240,
-  outlineExpandDepth: 'all', outlineLongTitle: 'wrap', outlineFollow: true
+  outlineExpandDepth: 'all', outlineLongTitle: 'wrap', outlineFollow: true, codeWrap: false
 };
 export function validatePreferences(patch: unknown): Partial<Preferences> {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('设置格式错误。');
@@ -26,7 +27,7 @@ export function validatePreferences(patch: unknown): Partial<Preferences> {
       : key === 'fontFamily' ? typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f;{}<>]|url\(/i.test(value)
       : key === 'outlineExpandDepth' ? value === 'all' || Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 6
       : key === 'outlineLongTitle' ? value === 'wrap' || value === 'ellipsis'
-      : ['outlineVisible', 'outlineFollow'].includes(key) && typeof value === 'boolean';
+      : ['outlineVisible', 'outlineFollow', 'codeWrap'].includes(key) && typeof value === 'boolean';
     if (!valid) throw new Error('无效的阅读设置：' + key);
     result[key] = value;
   }
@@ -53,7 +54,7 @@ export function validPosition(value: unknown): value is ReadingPosition {
     && ['headingId', 'headingText', 'blockId', 'textBefore', 'textAfter'].every(k => p[k] === undefined || typeof p[k] === 'string' && (p[k] as string).length <= 1024);
 }
 export interface RecentItem { path: string; documentId?: string; recordId?: number; position?: ReadingPosition }
-export interface StateSnapshot { preferences: Preferences; preferencesRevision: number; recent: RecentItem[]; closed: RecentItem[] }
+export interface StateSnapshot { preferences: Preferences; preferencesRevision: number; codeWrapRevision: number; recent: RecentItem[]; closed: RecentItem[] }
 export interface OutlineNode<T extends { id: string; text: string; level: number }> { heading: T; children: OutlineNode<T>[] }
 export function outlineTree<T extends { id: string; text: string; level: number }>(headings: T[]): OutlineNode<T>[] {
   const roots: OutlineNode<T>[] = [], stack: OutlineNode<T>[] = [];

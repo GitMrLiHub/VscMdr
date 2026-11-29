@@ -3,3 +3,8 @@ declare module 'markdown-it-task-lists' {
   const plugin: PluginWithOptions<{ enabled?: boolean; label?: boolean; labelAfter?: boolean }>;
   export default plugin;
 }
+declare module 'markdown-it-footnote' {
+  import type { PluginSimple } from 'markdown-it';
+  const plugin: PluginSimple;
+  export default plugin;
+}

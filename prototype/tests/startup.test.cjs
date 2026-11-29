@@ -4,7 +4,7 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const {promisify}=require('node:util'),{execFile}=require('node:child_process');
 const run=promisify(execFile),project=path.resolve(__dirname,'../..');
 const version=require('../package.json').version;
-const exe=path.join(project,'dist/VscMdr-'+version+'-win-x64/VscMdr.exe');
+const exe=path.join(project,'dist/VscMdR-'+version+'-win-x64/VscMdR.exe');
 const windows=process.platform==='win32';
 test('development launcher and packaging scripts parse in PowerShell',{skip:!windows},async()=>{
  for(const file of ['prototype/scripts/start.ps1','scripts/build-launcher.ps1','scripts/package.ps1']){

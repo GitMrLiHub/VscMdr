@@ -9,7 +9,7 @@ const { reader, workbench, titlebarAction, closeWorkbench } = require('./cdp.cjs
 
 const project = path.resolve(__dirname, '..');
 const version = require('../prototype/package.json').version;
-const executable = path.join(project, 'dist', 'VscMdr-' + version + '-win-x64', 'VscMdr.exe');
+const executable = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64', 'VscMdR.exe');
 const evidence = path.join(project, 'docs', 'verification', 'v' + version, 'critical');
 const results = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

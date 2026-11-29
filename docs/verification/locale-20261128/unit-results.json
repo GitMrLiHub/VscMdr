@@ -1,8 +1,0 @@
-{
-  "version": "0.3.5",
-  "command": "npm --prefix prototype test",
-  "typecheck": true,
-  "tests": 82,
-  "passed": 82,
-  "failed": 0
-}

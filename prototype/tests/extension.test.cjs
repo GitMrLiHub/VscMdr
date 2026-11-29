@@ -4,11 +4,26 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHost, ready, until, sleep } = require('./helpers.cjs');
 
+test('rename: the legacy managed title migrates without changing reading preferences', async t => {
+  const host = await createHost(t, { prototype: true,
+    initialConfig: { 'window.title': '${activeEditorShort}${separator}VscMdr' } });
+  assert(host.updates.some(update => update[0] === 'window.title' && update[1] === '${activeEditorShort}${separator}VscMdR'));
+  assert(!host.updates.some(update => /fontSize|outlineWidth/.test(update[0])));
+});
+
+test('rename: a user-defined window title is preserved', async t => {
+  const host = await createHost(t, { prototype: true, initialConfig: { 'window.title': 'My Markdown desk' },
+    initialState: { profileDefaultsVersion: undefined } });
+  host.panels.find(panel => panel.viewType === 'vscmdr.home').receive({ type: 'ready' });
+  await until(() => host.context.globalState.get('profileDefaultsVersion') === '0.3.3', 'legacy layout migration');
+  assert(!host.updates.some(update => update[0] === 'window.title'));
+});
+
 test('default app registration invokes the native launcher with the active isolated data directory', async t => {
   const host=await createHost(t,{prototype:true});
   await host.commands.get('vscmdr.registerDefault')();
   assert.equal(host.launches.length,1); const launch=host.launches[0];
-  assert.equal(launch.file,path.join(host.folder,'安装 目录','VscMdr.exe'));
+  assert.equal(launch.file,path.join(host.folder,'安装 目录','VscMdR.exe'));
   assert.deepEqual(launch.args,['--quiet','--data-dir',host.folder,'--set-default']);
   assert.equal(launch.settings.windowsHide,true); assert(launch.settings.timeout>0); assert(!launch.settings.shell);
   assert.equal(host.errors.length,0); assert.match(host.information[0],/Windows.*默认应用/);
@@ -238,11 +253,15 @@ test('a configuration policy error leaves reader commands registered', async t =
   assert(host.commands.has('vscmdr.open'));
   const panel = await host.open(await host.file());
   await ready(panel);
+  panel.receive({ type: 'rendered', version: panel.webview.posted.findLast(message => message.type === 'render').payload.version });
+  await until(() => host.warnings.length === 1, 'deferred configuration policy warning');
   assert.equal(host.warnings.length, 1);
 });
 
 test('newer auto-update schemas are disabled using their string value', async t => {
-  const host = await createHost(t, { prototype: true, autoUpdateDefault: 'on' });
+  const host = await createHost(t, { prototype: true, autoUpdateDefault: 'on', initialState: { readingUiDefaultsVersion: '0.4.0' } });
+  host.panels.find(panel => panel.viewType === 'vscmdr.home').receive({ type: 'ready' });
+  await until(() => host.updates.length === 1, 'deferred update policy');
   assert.deepEqual(host.updates, [['autoUpdate', 'off', 1]]);
   assert.equal(host.panels.filter(panel => panel.viewType === 'vscmdr.home').length, 1);
 });

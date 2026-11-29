@@ -49,7 +49,7 @@ async function createHost(t, options = {}) {
     process.env.VSCMDR_TEST_MODE = '1';
     process.env.VSCMDR_TEST_ROOT = folder;
     if (!options.missingLauncher) {
-      const launcher = path.join(folder, '安装 目录', 'VscMdr.exe');
+      const launcher = path.join(folder, '安装 目录', 'VscMdR.exe');
       await fs.mkdir(path.dirname(launcher), {recursive:true}); await fs.writeFile(launcher, 'test launcher');
       process.env.VSCMDR_LAUNCHER_PATH = launcher;
     }
@@ -91,7 +91,8 @@ async function createHost(t, options = {}) {
     return item;
   }
 
-  const values = new Map([['profileDefaultsVersion','0.3.3']]);
+  const values = new Map([['profileDefaultsVersion','0.3.3'], ...Object.entries(options.initialState ?? {})]);
+  const configuration = new Map(Object.entries(options.initialConfig ?? {}));
   const context = {
     subscriptions: [], extensionPath: projectRoot, extensionUri: Uri.file(projectRoot),
     globalStorageUri: Uri.file(options.ordinaryStorage ? path.join(folder, 'ordinary', 'globalStorage') : path.join(folder, 'user-data', 'User', 'globalStorage', 'local-vscmdr.vscmdr-prototype')),
@@ -101,11 +102,13 @@ async function createHost(t, options = {}) {
     Uri, ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
     workspace: {
       workspaceFolders: undefined,
-      getConfiguration() { return {
-        inspect: () => ({ defaultValue: options.autoUpdateDefault ?? false }),
+      getConfiguration(section) { return {
+        inspect: key => ({ defaultValue: options.autoUpdateDefault ?? false, globalValue: configuration.get(section ? section + '.' + key : key) }),
         async update(...args) {
           updates.push(args);
           if (options.rejectConfig) throw new Error('configuration is managed by policy');
+          await options.beforeConfig?.(...args);
+          configuration.set(section ? section + '.' + args[0] : args[0], args[1]);
         }
       }; }
     },

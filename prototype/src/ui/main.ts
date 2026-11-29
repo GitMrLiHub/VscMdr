@@ -1,8 +1,12 @@
-import type { PageMessage, ReaderPayload } from '../protocol';
+import type { PageMessage, ReaderViewPayload as ReaderPayload, NavigationTarget, ModalKind } from '../protocol';
 import { defaults, validPosition, type Preferences, type ReadingPosition, type StateSnapshot } from '../models';
 import { OutlineController, readOutlineState } from './outline';
 import { FindController } from './find';
 import { LayoutController } from './layout';
+import { ModalCoordinator } from './modal';
+import { ImageViewer } from './image-view';
+import { TableViewer } from './table-view';
+import { CodeBlockController } from './code-block';
 
 declare function acquireVsCodeApi(): { postMessage(value: unknown): void; getState?(): unknown; setState?(value: unknown): void };
 const api = acquireVsCodeApi(), token = document.body.dataset.token!, home = document.body.dataset.home === 'true';
@@ -14,44 +18,90 @@ function required<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 const scroll = required('document'), content = required('content'), notice = required('notice'), state = required('state');
 let current: ReaderPayload | undefined, latestRequest = 0, rendering = 0, preferences: Preferences = { ...defaults };
-let snapshot: StateSnapshot = { preferences, preferencesRevision: 0, recent: [], closed: [] };
-let scheduled = false, stale = false, loading = false, narrowOutlineOpen = false, lastPositionAt = 0, copyTimer: ReturnType<typeof setTimeout> | undefined;
+let snapshot: StateSnapshot = { preferences, preferencesRevision: 0, codeWrapRevision: 1, recent: [], closed: [] };
+let scheduled = false, stale = false, loading = false, narrowOutlineOpen = false, lastPositionAt = 0;
 let positionTimer: ReturnType<typeof setTimeout> | undefined;
-let pendingJump: { version: number; id: string; requestId?: number; epoch: number } | undefined, pendingPosition: { version: number; position: ReadingPosition; requestId?: number } | undefined;
+let pendingJump: { version: number; target: NavigationTarget; requestId?: number; epoch: number } | undefined, pendingPosition: { version: number; position: ReadingPosition; requestId?: number } | undefined;
 let navigationEpoch = 0, latestNavigation = 0, headingsDirty = true;
 let preferencesApplied = false;
+let pendingFind = false;
+let positionedVersion = 0;
+let pendingHeadingIndex: number | undefined, lastUiCommand = 0, appliedWrapRevision = 0;
+let preferenceFrame = false;
 let headingOffsets: Array<{ id: string; top: number }> = [];
-const stored = api.getState?.() as { position?: unknown; outline?: unknown } | undefined;
+const stored = api.getState?.() as { position?: unknown; outline?: unknown; codeWrap?: unknown } | undefined;
 let savedPosition = validPosition(stored?.position) ? stored.position : undefined;
-let outlineState = readOutlineState(stored?.outline), focusedBeforeDialog: HTMLElement | undefined;
-function saveUiState(): void { api.setState?.({ version: 1, position: savedPosition, outline: outlineState }); }
+let outlineState = readOutlineState(stored?.outline);
+function saveUiState(): void { api.setState?.({ version: 2, position: savedPosition, outline: outlineState, codeWrap: codes?.state() }); }
 const resourceQueue = new Map<number, Map<number, { data?: string; error?: string }>>();
 const resourceCompletion = new Map<number, string[]>();
 const send = (message: PageMessage) => api.postMessage({ ...message, token, pageId, pageStartedAt });
 const announce = (message: string) => { notice.hidden = !message; notice.textContent = message; };
+let committedVersion = 0, intentSequence = 0, copySequence = 0, contextRevision = 0, composing = false, previousContext = '';
+let ackTimers: Array<ReturnType<typeof setTimeout>> = [];
+const images = new Map<number, { image: HTMLImageElement; button: HTMLButtonElement; version: number }>();
+const copies = new Map<number, { version: number; index: number; kind: 'code' | 'table'; button: HTMLButtonElement; timer: ReturnType<typeof setTimeout> }>();
+let navigationResult: { version: number; requestId: number; result: 'ok' | 'missing' | 'canceled'; position?: ReadingPosition } | undefined;
 const layout = new LayoutController(scroll, position => {
-  if (!current || document.body.dataset.active === 'false' || document.visibilityState === 'hidden') return;
+  if (!current || committedVersion !== current.version || document.body.dataset.active === 'false' || document.visibilityState === 'hidden') return;
   savedPosition = position; saveUiState();
   send({ type: 'position', version: current.version, position });
 });
 const outline = new OutlineController(required('outline'), id => {
-  if (!current) return; userNavigation(); layout.publish();
-  send({ type: 'navigate', version: current.version, id });
+  if (!current || committedVersion !== current.version) return;
+  const anchor = current.anchors.find(a => a.kind === 'heading' && a.id === id); if (!anchor) return;
+  navigate({ kind: 'anchor', anchorIndex: anchor.index });
   if (window.innerWidth <= 700) { narrowOutlineOpen = false; updateSidebar(); }
   scroll.focus();
 }, value => { outlineState = value; saveUiState(); }, outlineState);
 const find = new FindController(content, scroll, userNavigation);
+let imageFindPaused = false;
+const modal = new ModalCoordinator(required('reading-surface'), scroll, () => {
+  if (modal.root?.id === 'image-panel') { find.suspend(); imageFindPaused = true; }
+  else if (imageFindPaused) { imageFindPaused = false; find.resume(); }
+  sendContext();
+});
+const imageViewer = new ImageViewer(modal, layout);
+const tableViewer = new TableViewer(modal, layout, find, scheduleLayout);
+const codes = new CodeBlockController(content, stored?.codeWrap, saveUiState);
+function sendContext(): void {
+  const focus = document.activeElement;
+  const textInput = Boolean(focus instanceof Element && focus.closest('input,textarea,select,[contenteditable="true"]'));
+  const id = modal?.root?.id;
+  const kind: ModalKind = id === 'image-panel' ? 'image' : id === 'table-panel' ? 'table' : id === 'settings' ? 'settings' : id === 'recent-panel' ? 'recent' : narrowOutlineOpen ? 'outline' : 'none';
+  const value = { version: committedVersion, textInput, composing, modal: kind };
+  const key = JSON.stringify(value); if (key === previousContext) return;
+  previousContext = key; send({ type: 'uiContext', ...value, revision: ++contextRevision });
+}
+function enableControls(ready: boolean): void {
+  for (const button of content.querySelectorAll<HTMLButtonElement>('button[data-copy-id],button[data-code-wrap],button[data-table-open],button[data-table-copy]')) button.disabled = !ready || button.dataset.unavailable === 'true';
+  for (const item of images.values()) item.button.disabled = !ready || !item.image.complete || !item.image.naturalWidth;
+}
+function clearOperations(): void {
+  for (const timer of ackTimers) clearTimeout(timer); ackTimers = [];
+  for (const copy of copies.values()) clearTimeout(copy.timer); copies.clear(); images.clear(); navigationResult = undefined;
+  committedVersion = 0; document.body.dataset.contentReady = 'false'; sendContext();
+}
+function navigate(target: NavigationTarget): void {
+  if (!current || committedVersion !== current.version) return;
+  modal.close('navigation'); userNavigation(); layout.cancel();
+  send({ type: 'navigate', version: current.version, intentId: ++intentSequence, target, sourcePosition: layout.capture() });
+}
 
 function codeTheme(): void {
   const dark = preferences.theme === 'dark' || preferences.theme === 'system' && (document.body.classList.contains('vscode-dark') || document.body.classList.contains('vscode-high-contrast'));
   required<HTMLLinkElement>('code-light').disabled = dark; required<HTMLLinkElement>('code-dark').disabled = !dark;
 }
 function applyPreferences(next: Preferences): void {
-  if (preferencesApplied && Object.keys(defaults).every(key => next[key as keyof Preferences] === preferences[key as keyof Preferences])) return;
-  preferencesApplied = true;
+  if (preferencesApplied && appliedWrapRevision === snapshot.codeWrapRevision && Object.keys(defaults).every(key => next[key as keyof Preferences] === preferences[key as keyof Preferences])) return;
+  const firstPreferences = !preferencesApplied; preferencesApplied = true;
   const epoch = navigationEpoch;
+  outline.setVisible(false);
   headingsDirty = true;
-  const position = current ? layout.capture() : undefined; preferences = { ...defaults, ...next };
+  const expectedVersion = current?.version;
+  const reflow = current && positionedVersion === current.version ? layout.captureReflow() : undefined;
+  const updateOutline = firstPreferences || ['outlineExpandDepth', 'outlineLongTitle', 'outlineFollow'].some(key => next[key as keyof Preferences] !== preferences[key as keyof Preferences]);
+  preferences = { ...defaults, ...next }; appliedWrapRevision = snapshot.codeWrapRevision;
   const root = document.documentElement;
   root.dataset.theme = preferences.theme; root.dataset.longTitle = preferences.outlineLongTitle;
   root.style.setProperty('--reader-font', preferences.fontFamily);
@@ -65,8 +115,28 @@ function applyPreferences(next: Preferences): void {
     if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(value);
     else input.value = String(value);
   }
-  outline.update(current?.headings ?? [], preferences); codeTheme(); updateSidebar();
-  if (position) requestAnimationFrame(() => { if (epoch !== navigationEpoch) return; layout.recalculate(); layout.restore(position); updateProgress(); find.draw(); });
+  if (updateOutline) outline.update(current?.headings ?? [], preferences); codeTheme(); updateSidebar();
+  if (current) codes.update(preferences, snapshot.codeWrapRevision, current.fingerprint ?? String(current.version));
+  if (reflow) requestAnimationFrame(() => { if (epoch !== navigationEpoch || current?.version !== expectedVersion) return; layout.restoreReflow(reflow); updateProgress(); find.draw(); });
+}
+function headingCommand(action: string, anchorIndex?: number): void {
+  if (!current || committedVersion !== current.version || modal.root || narrowOutlineOpen) return;
+  if (action === 'headingSelected' && Number.isSafeInteger(anchorIndex) && current.anchors[anchorIndex!]?.kind === 'heading') {
+    navigate({ kind: 'anchor', anchorIndex: anchorIndex! }); return;
+  }
+  const candidates = current.headings.flatMap(h => {
+    const anchor = current!.anchors.find(a => a.kind === 'heading' && a.id === h.id), element = anchor && document.getElementById(anchor.domId);
+    return anchor && element ? [{ index: anchor.index, top: element.getBoundingClientRect().top - scroll.getBoundingClientRect().top }] : [];
+  });
+  let index = -1;
+  if (pendingHeadingIndex !== undefined) {
+    index = candidates.findIndex(h => h.index === pendingHeadingIndex) + (action === 'headingPrevious' ? -1 : 1);
+  } else if (action === 'headingNext') index = candidates.findIndex(h => h.top > 24);
+  else {
+    for (let i = 0; i < candidates.length; i++) if (candidates[i].top < -24) index = i;
+  }
+  if (index < 0 || index >= candidates.length) return;
+  const target = candidates[index].index; navigate({ kind: 'anchor', anchorIndex: target }); pendingHeadingIndex = target;
 }
 function updateProgress(): void {
   scheduled = false;
@@ -77,7 +147,7 @@ function updateProgress(): void {
     if (position?.blockOrdinal !== undefined) progress = Math.min(1, (position.blockOrdinal + position.blockOffsetRatio) / current.blocks.length);
   }
   required('progress').textContent = current ? (current.large ? '约 ' : '') + Math.round(progress * 100) + '%' : '';
-  if (current) {
+  if (current && document.documentElement.dataset.outline === 'true') {
     if (headingsDirty) {
       const rootTop = scroll.getBoundingClientRect().top;
       headingOffsets = current.headings.flatMap(h => { const element = document.getElementById('vscmdr-heading-' + h.id); return element ? [{ id: h.id, top: element.getBoundingClientRect().top - rootTop + scroll.scrollTop }] : []; });
@@ -91,33 +161,40 @@ function updateProgress(): void {
   }
   find.draw();
 }
-function jump(id: string): void {
-  if (!current) return;
-  if (!id) { layout.cancel(); scroll.scrollTop = 0; layout.publish(); }
-  else if (current.headings.some(h => h.id === id)) layout.restoreHeading(id);
-  else { announce('目标章节未找到，文档仍可继续阅读。'); return; }
+function jump(target: NavigationTarget): boolean {
+  if (!current) return false;
+  if (target.kind === 'start') { layout.cancel(); scroll.scrollTop = 0; layout.publish(); }
+  else {
+    const anchor = current.anchors[target.anchorIndex], element = anchor && document.getElementById(anchor.domId);
+    if (!element || !element.isConnected) { announce('目标章节未找到，文档仍可继续阅读。'); return false; }
+    for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === 'DETAILS') (ancestor as HTMLDetailsElement).open = true;
+    layout.restoreAnchor(anchor.domId);
+  }
   updateProgress(); layout.publish();
+  return true;
 }
 function missingImage(image: HTMLImageElement): void {
+  const entry = images.get(Number(image.dataset.resourceId)); if (entry?.image === image) { entry.button.remove(); images.delete(Number(image.dataset.resourceId)); }
   const span = document.createElement('span'); span.className = 'resource-error'; span.textContent = '图片未加载：' + (image.alt || '未命名图片');
-  image.replaceWith(span); requestAnimationFrame(() => { layout.recalculate(); updateProgress(); });
+  image.replaceWith(span); scheduleLayout();
 }
 function resource(version: number, index: number, value: { data?: string; error?: string }): void {
   if (version < (current?.version ?? 0) || version < latestRequest) return;
   const items = resourceQueue.get(version) ?? new Map(); items.set(index, value); resourceQueue.set(version, items);
   if (current?.version !== version) return;
-  const image = content.querySelector<HTMLImageElement>('img[data-resource-id="' + index + '"]');
+  const entry = images.get(index), image = entry?.version === version ? entry.image : undefined;
   if (!image) return;
   if (value.data) {
-    image.addEventListener('error', () => missingImage(image), { once: true });
+    if (image.src === value.data) return;
+    image.addEventListener('error', () => { if (images.get(index)?.image === image) missingImage(image); }, { once: true });
     image.src = value.data;
-    image.addEventListener('load', () => { layout.recalculate(); updateProgress(); }, { once: true });
+    image.addEventListener('load', () => { if (images.get(index)?.image !== image) return; image.dataset.imageReady = 'true'; entry!.button.disabled = committedVersion !== version; scheduleLayout(); }, { once: true });
   } else missingImage(image);
 }
 function finishRender(payload: ReaderPayload, previous?: ReadingPosition, epoch = navigationEpoch): void {
   if (payload.version !== rendering || payload.version < latestRequest) return;
-  current = payload; stale = false; loading = false; headingsDirty = true; clearTimeout(copyTimer); required('copy-state').textContent = '';
-  document.body.dataset.large = String(Boolean(payload.large));
+  current = payload; stale = false; loading = false; headingsDirty = true; required('copy-state').textContent = '';
+  document.body.dataset.large = String(Boolean(payload.large || payload.layoutLarge));
   payload.fragments = undefined; payload.html = '';
   required('path').textContent = payload.path; required('path').title = payload.path;
   state.textContent = '只读';
@@ -129,9 +206,13 @@ function finishRender(payload: ReaderPayload, previous?: ReadingPosition, epoch 
   required<HTMLSelectElement>('encoding').value = payload.encoding ?? 'utf-8';
   required('recovery').hidden = true;
   announce(payload.warnings.join(' ')); layout.setPayload(payload);
+  codes.update(preferences, snapshot.codeWrapRevision, payload.fingerprint ?? String(payload.version));
   outline.update(payload.headings, preferences);
   saveUiState();
   for (const image of content.querySelectorAll<HTMLImageElement>('img[data-resource-id]')) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'image-open'; button.textContent = '查看图片'; button.dataset.imageOpen = image.dataset.resourceId; button.disabled = true; button.setAttribute('data-reader-control', 'true');
+    const link = image.closest('a'); (link ?? image).after(button);
+    images.set(Number(image.dataset.resourceId), { image, button, version: payload.version });
     const id = Number(image.dataset.resourceId), data = payload.imageData[String(id)];
     if (data) resource(payload.version, id, { data });
     else if (!payload.resourcesPending) missingImage(image);
@@ -141,39 +222,114 @@ function finishRender(payload: ReaderPayload, previous?: ReadingPosition, epoch 
   const warnings = resourceCompletion.get(payload.version);
   if (warnings) announce(warnings.join(' '));
   for (const version of resourceCompletion.keys()) if (version < payload.version) resourceCompletion.delete(version);
+  for (const table of content.querySelectorAll('table')) if (!table.closest('.table-scroll')) {
+    const wrapper = document.createElement('div'); wrapper.className = 'table-scroll'; wrapper.tabIndex = 0;
+    table.replaceWith(wrapper); wrapper.append(table);
+  }
+  if (content.querySelectorAll('*').length > 200000) {
+    rendering = -1; content.style.visibility = ''; enableControls(false);
+    send({ type: 'renderFailed', version: payload.version, message: '正文与阅读控件超过节点上限，请使用较小文档。' }); return;
+  }
+  enableControls(false);
+  if (pendingFind) { pendingFind = false; handleUi('find'); }
   const position = pendingPosition?.version === payload.version ? pendingPosition.position : payload.position ?? previous ?? savedPosition;
   requestAnimationFrame(() => {
     if (current !== payload) return;
-    if (epoch !== navigationEpoch) { layout.cancel(); layout.publish(); }
+    const initial = payload.initialNavigation;
+    if (epoch !== navigationEpoch) {
+      layout.cancel(); layout.publish();
+      if (initial) navigationResult = { version: payload.version, requestId: initial.requestId, result: 'canceled', position: layout.capture() };
+    }
     else if (pendingJump?.version === payload.version && pendingJump.epoch === navigationEpoch) {
-      jump(pendingJump.id); if (pendingJump.requestId) send({ type: 'navigated', version: payload.version, requestId: pendingJump.requestId }); pendingJump = undefined;
-    } else { layout.restore(position); if (pendingPosition?.requestId) send({ type: 'navigated', version: payload.version, requestId: pendingPosition.requestId }); }
+      const ok = jump(pendingJump.target); if (pendingJump.requestId) navigationResult = { version: payload.version, requestId: pendingJump.requestId, result: ok ? 'ok' : 'missing', position: layout.capture() }; pendingJump = undefined;
+    } else if (initial) {
+      const ok = initial.position ? (layout.restore(initial.position), true) : initial.target ? jump(initial.target) : false;
+      if (initial.missing) announce('目标章节未找到，文档仍可继续阅读。');
+      navigationResult = { version: payload.version, requestId: initial.requestId, result: initial.missing || !ok ? 'missing' : 'ok', position: layout.capture() };
+    } else { layout.restore(position); if (pendingPosition?.requestId) navigationResult = { version: payload.version, requestId: pendingPosition.requestId, result: 'ok', position: layout.capture() }; }
     pendingPosition = undefined;
-    updateProgress(); find.refresh(); send({ type: 'rendered', version: payload.version });
+    positionedVersion = payload.version;
+    content.style.visibility = ''; updateProgress(); find.refresh(); tableViewer.measure(content); document.body.dataset.renderedAt = String(Date.now());
+    send({ type: 'rendered', version: payload.version });
+    ackTimers = [500, 1500].map(delay => setTimeout(() => { if (current === payload && committedVersion !== payload.version && document.body.dataset.active !== 'false') { send({ type: 'rendered', version: payload.version }); if (delay === 1500) required('copy-state').textContent = '阅读操作尚未就绪，请刷新'; } }, delay));
+    firstContent(payload.version);
   });
+}
+interface PendingRender {
+  payload: ReaderPayload; previous?: ReadingPosition; epoch: number;
+  staging: DocumentFragment; progressive: boolean; published: boolean; processing: boolean;
+  nodes: number; offset: number;
+}
+let pendingRender: PendingRender | undefined;
+function firstContent(version: number): void {
+  requestAnimationFrame(() => {
+    if (version !== rendering || version !== latestRequest) return;
+    if (document.body.dataset.firstContentVersion === String(version)) return;
+    document.body.dataset.firstContentVersion = String(version);
+    document.body.dataset.firstContentAt = String(Date.now());
+    send({ type: 'firstPaint', version });
+  });
+}
+function consumeFragments(version: number, offset: number, fragments: string[], nextOffset: number, done: boolean): void {
+  const pending = pendingRender;
+  if (!pending || pending.processing || version !== rendering || version !== latestRequest || offset !== pending.offset
+    || !Array.isArray(fragments) || nextOffset !== offset + fragments.length) return;
+  pending.processing = true;
+  let index = 0;
+  const step = () => {
+    if (pendingRender !== pending || rendering !== version || latestRequest !== version) return;
+    const batch = document.createDocumentFragment(), started = Date.now();
+    while (index < fragments.length && Date.now() - started < 8) {
+      const template = document.createElement('template'); template.innerHTML = fragments[index++];
+      pending.nodes += template.content.querySelectorAll('*').length;
+      if (pending.nodes > 200000) {
+        rendering = -1; pendingRender = undefined;
+        send({ type: 'renderFailed', version, message: '正文节点超过保护上限，请使用较小文档。' }); return;
+      }
+      batch.append(template.content);
+    }
+    if (!pending.published && (pendingJump || pendingPosition)) pending.progressive = false;
+    if (pending.progressive) {
+      for (const button of batch.querySelectorAll<HTMLButtonElement>('button[data-copy-id]')) button.disabled = true;
+      if (!pending.published) { content.replaceChildren(batch); pending.published = true; firstContent(version); }
+      else content.append(batch);
+    } else pending.staging.append(batch);
+    if (index < fragments.length) { requestAnimationFrame(step); return; }
+    pending.offset = nextOffset; pending.processing = false;
+    if (done) {
+      if (!pending.progressive) { content.style.visibility = 'hidden'; content.replaceChildren(pending.staging); }
+      pendingRender = undefined; pending.payload.stream = undefined;
+      finishRender(pending.payload, pending.previous, pending.epoch);
+    } else {
+      const total = pending.payload.stream?.fragments ?? nextOffset;
+      state.textContent = '正在排版… ' + Math.round(nextOffset / Math.max(1, total) * 100) + '%';
+      send({ type: 'renderChunkRequest', version, offset: nextOffset });
+    }
+  };
+  // Receiving a host batch already yields to the event loop. Use another frame
+  // only when parsing exceeds the budget, rather than limiting every IPC batch
+  // to one display frame.
+  if (pending.payload.stream) step(); else requestAnimationFrame(step);
 }
 function render(payload: ReaderPayload): void {
   if (!payload || !Number.isSafeInteger(payload.version) || payload.version < 1 || payload.version < latestRequest || payload.version < (current?.version ?? 0)) return;
-  latestRequest = rendering = payload.version;
+  latestRequest = rendering = payload.version; pendingRender = undefined; positionedVersion = 0;
+  modal.close('replace'); clearOperations(); enableControls(false);
+  document.body.dataset.firstContentVersion = ''; document.body.dataset.firstContentAt = '';
   const epoch = navigationEpoch;
   const previous = current?.path === payload.path ? layout.capture() : undefined;
   const fragments = payload.fragments;
-  if (!fragments || payload.html && payload.html.length < 256 * 1024) { content.innerHTML = payload.html || '<p class="empty">文档为空。</p>'; finishRender(payload, previous, epoch); return; }
-  const staging = document.createDocumentFragment(); let index = 0, nodes = 0;
+  document.body.dataset.large = String(Boolean(payload.large || payload.layoutLarge));
+  if (!payload.stream && (!fragments || payload.html && payload.html.length < 256 * 1024)) {
+    content.style.visibility = 'hidden'; content.innerHTML = payload.html || '<p class="empty">文档为空。</p>';
+    finishRender(payload, previous, epoch); return;
+  }
+  pendingRender = { payload, previous, epoch, staging: document.createDocumentFragment(),
+    progressive: !current && !payload.position && !payload.initialNavigation && !savedPosition && !pendingJump && !pendingPosition,
+    published: false, processing: false, nodes: 0, offset: 0 };
   state.textContent = payload.large ? '大文档正在排版…' : '正在排版…';
-  const step = () => {
-    if (rendering !== payload.version || latestRequest !== payload.version) return;
-    const started = Date.now();
-    while (index < fragments.length && Date.now() - started < 8) {
-      const template = document.createElement('template'); template.innerHTML = fragments[index++];
-      nodes += template.content.querySelectorAll('*').length;
-      if (nodes > 200000) { rendering = -1; send({ type: 'renderFailed', version: payload.version, message: '正文节点超过保护上限，请使用较小文档。' }); return; }
-      staging.append(template.content);
-    }
-    if (index < fragments.length) { state.textContent = '正在排版… ' + Math.round(index / fragments.length * 100) + '%'; requestAnimationFrame(step); }
-    else { content.replaceChildren(staging); finishRender(payload, previous, epoch); }
-  };
-  requestAnimationFrame(step);
+  if (payload.stream) send({ type: 'renderChunkRequest', version: payload.version, offset: 0 });
+  else consumeFragments(payload.version, 0, fragments!, fragments!.length, true);
 }
 
 const recentKeys = new WeakMap<HTMLElement, string>();
@@ -209,7 +365,7 @@ function recentList(root: HTMLElement | null, items: StateSnapshot['recent'], cl
   }
 }
 function activeDialog(): HTMLElement | undefined {
-  return !required('settings').hidden ? required('settings') : !required('recent-panel').hidden ? required('recent-panel') : undefined;
+  return modal.root;
 }
 function updateSidebar(): void {
   const narrow = window.innerWidth <= 700;
@@ -224,6 +380,8 @@ function updateSidebar(): void {
   required('outline-open').setAttribute('aria-expanded', String(expanded));
   required('outline-backdrop').hidden = !(narrow && expanded);
   scroll.inert = Boolean(narrow && expanded);
+  outline.setVisible(expanded);
+  sendContext();
 }
 function toggleSidebar(): void {
   if (home) return;
@@ -238,23 +396,21 @@ function toggleSidebar(): void {
   required(expanded ? 'outline-filter' : 'outline-open').focus();
 }
 function openDialog(id: string): void {
-  if (!activeDialog()) focusedBeforeDialog = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  pendingFind = false;
   if (!required('findbar').hidden) find.close();
   narrowOutlineOpen = false; updateSidebar();
-  required('recent-panel').hidden = id !== 'recent-panel'; required('settings').hidden = id !== 'settings';
-  required('reading-surface').inert = true;
-  required(id).querySelector<HTMLElement>('button,input,select')?.focus();
+  if (id === 'recent-panel') {
+    recentList(required('recent-list'), snapshot.recent); recentList(required('closed-list'), snapshot.closed, true);
+  }
+  modal.open(required(id), () => {});
 }
 function closeDialog(): void {
-  required('recent-panel').hidden = true; required('settings').hidden = true;
-  required('reading-surface').inert = false;
-  if (focusedBeforeDialog?.isConnected && !focusedBeforeDialog.closest('[hidden],[inert]')) focusedBeforeDialog.focus();
-  else (home ? document.getElementById('open') : scroll)?.focus();
-  focusedBeforeDialog = undefined;
+  modal.close('user');
 }
 function handleUi(action: string): void {
+  if (['find', 'findNext', 'findPrevious'].includes(action) && !home && !current) { pendingFind = true; return; }
   if (['find', 'findNext', 'findPrevious', 'toggleOutline', 'encoding'].includes(action)) {
-    if (activeDialog()) closeDialog();
+    modal.close(['find', 'findNext', 'findPrevious'].includes(action) ? 'find' : 'navigation');
     if (action !== 'toggleOutline' && narrowOutlineOpen) { narrowOutlineOpen = false; updateSidebar(); }
   }
   if (action === 'toggleOutline') toggleSidebar();
@@ -307,19 +463,63 @@ splitter.addEventListener('keydown', event => {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   event.preventDefault(); send({ type: 'preferences', patch: { outlineWidthPx: Math.max(160, Math.min(480, preferences.outlineWidthPx + (event.key === 'ArrowLeft' ? -10 : 10))) } });
 });
-content.addEventListener('click', event => {
-  if (!current || !(event.target instanceof Element)) return;
-  const link = event.target.closest<HTMLAnchorElement>('a[data-link-id]'), copy = event.target.closest<HTMLButtonElement>('button[data-copy-id]');
-  if (link) { event.preventDefault(); userNavigation(); layout.publish(); send({ type: 'link', version: current.version, index: Number(link.dataset.linkId) }); }
-  else if (copy) send({ type: 'copy', version: current.version, index: Number(copy.dataset.copyId) });
+function copyRequest(button: HTMLButtonElement, kind: 'code' | 'table', index: number): void {
+  if (!current || committedVersion !== current.version || copies.size >= 16 || button.disabled) return;
+  const requestId = ++copySequence, version = current.version; button.disabled = true;
+  copies.set(requestId, { version, index, kind, button, timer: setTimeout(() => {
+    const item = copies.get(requestId); if (!item) return; copies.delete(requestId); item.button.disabled = false;
+    copyFeedback(kind, index, '复制尚未返回');
+  }, 5000) });
+  send({ type: kind === 'code' ? 'copy' : 'copyTable', version, index, requestId });
+}
+function copyFeedback(kind: 'code' | 'table', index: number, text: string): void {
+  const node = content.querySelector<HTMLElement>('[data-' + kind + '-status="' + index + '"]'); if (node) node.textContent = text;
+  if (kind === 'table' && required('table-modal-copy').dataset.tableCopy === String(index)) required('table-modal-status').textContent = text;
+}
+let pointerOrigin: { x: number; y: number } | undefined;
+document.addEventListener('pointerdown', event => { pointerOrigin = { x: event.clientX, y: event.clientY }; });
+document.addEventListener('click', event => {
+  if (!current || !(event.target instanceof Element) || !event.target.closest('#content,#table-panel')) return;
+  const element = event.target, link = element.closest<HTMLAnchorElement>('a[data-link-id]'), anchor = element.closest<HTMLElement>('[data-anchor-index]');
+  if (link || anchor) {
+    event.preventDefault(); if (committedVersion !== current.version) return;
+    if (anchor) navigate({ kind: 'anchor', anchorIndex: Number(anchor.dataset.anchorIndex) });
+    else { modal.close('navigation'); userNavigation(); layout.cancel(); send({ type: 'link', version: current.version, index: Number(link!.dataset.linkId), intentId: ++intentSequence, sourcePosition: layout.capture() }); }
+    return;
+  }
+  if (committedVersion !== current.version || event.button !== 0 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  const button = element.closest<HTMLButtonElement>('button');
+  if (button?.disabled) return;
+  if (button?.dataset.copyId !== undefined) copyRequest(button, 'code', Number(button.dataset.copyId));
+  else if (button?.dataset.tableCopy !== undefined) copyRequest(button, 'table', Number(button.dataset.tableCopy));
+  else if (button?.dataset.codeWrap !== undefined) {
+    const reflow = layout.captureReflow(); userNavigation(); const epoch = navigationEpoch; codes.toggle(button); scheduleLayout();
+    requestAnimationFrame(() => { if (epoch !== navigationEpoch) return; layout.restoreReflow(reflow); updateProgress(); });
+  } else if (button?.dataset.tableOpen !== undefined) {
+    narrowOutlineOpen = false; updateSidebar(); tableViewer.open(button.closest<HTMLElement>('.reader-table')!, button);
+  } else {
+    const image = button?.dataset.imageOpen !== undefined ? images.get(Number(button.dataset.imageOpen))?.image
+      : element.tagName === 'IMG' && !element.closest('a') ? element as HTMLImageElement : undefined;
+    if (!image || window.getSelection?.()?.toString() || pointerOrigin && Math.hypot(event.clientX - pointerOrigin.x, event.clientY - pointerOrigin.y) > 5) return;
+    narrowOutlineOpen = false; updateSidebar();
+    imageViewer.open(image, current.version, button ?? images.get(Number(image.dataset.resourceId))!.button);
+  }
 });
-for (const type of ['dragover', 'drop']) document.addEventListener(type, event => { event.preventDefault(); event.stopPropagation(); if (type === 'drop') announce('请使用“打开文件”选择 Markdown，或将文件拖到 VscMdr.exe。'); });
+for (const type of ['dragover', 'drop']) document.addEventListener(type, event => { event.preventDefault(); event.stopPropagation(); if (type === 'drop') announce('请使用“打开文件”选择 Markdown，或将文件拖到 VscMdR.exe。'); });
 scroll.addEventListener('scroll', () => {
   if (!scheduled) { scheduled = true; requestAnimationFrame(updateProgress); }
   if (Date.now() - lastPositionAt > 200) { lastPositionAt = Date.now(); layout.publish(); }
   clearTimeout(positionTimer); positionTimer = setTimeout(() => { lastPositionAt = Date.now(); layout.publish(); }, 200);
 }, { passive: true });
-function userNavigation(): void { navigationEpoch++; if (pendingJump?.requestId) send({ type: 'navigated', version: pendingJump.version, requestId: pendingJump.requestId }); pendingJump = undefined; layout.userNavigation(); }
+function userNavigation(): void {
+  navigationEpoch++;
+  const requestId = pendingJump?.requestId ?? pendingPosition?.requestId ?? navigationResult?.requestId;
+  if (requestId && current) {
+    const result = { version: current.version, requestId, result: 'canceled' as const, position: layout.capture() };
+    if (committedVersion === current.version) send({ type: 'navigated', ...result }); else navigationResult = result;
+  }
+  pendingJump = undefined; pendingPosition = undefined; layout.userNavigation(); pendingHeadingIndex = undefined;
+}
 for (const type of ['wheel', 'touchstart', 'pointerdown']) scroll.addEventListener(type, userNavigation, { passive: true });
 scroll.addEventListener('keydown', event => { if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) userNavigation(); });
 content.addEventListener('toggle', () => { layout.recalculate(); find.refresh(); }, true);
@@ -329,7 +529,7 @@ window.addEventListener('blur', () => layout.publish());
 document.addEventListener('keydown', event => {
   if (event.isComposing) return;
   const dialog = activeDialog();
-  const overlay = dialog ?? (window.innerWidth <= 700 && narrowOutlineOpen ? required('outline-pane') : undefined);
+  const overlay = !dialog && window.innerWidth <= 700 && narrowOutlineOpen ? required('outline-pane') : undefined;
   if (overlay && event.key === 'Escape') { event.preventDefault(); if (dialog) closeDialog(); else toggleSidebar(); return; }
   if (overlay && event.key === 'Tab') {
     const nodes = [...overlay.querySelectorAll<HTMLElement>('button,input,select')].filter(n => !n.hasAttribute('disabled') && n.tabIndex !== -1 && !n.closest('[hidden]'));
@@ -342,18 +542,34 @@ document.addEventListener('keydown', event => {
 });
 window.addEventListener('message', (event: MessageEvent) => {
   const message = event.data; if (!message || message.token !== token) return;
-  if (message.pageId && message.pageId !== pageId) { document.body.dataset.active = 'false'; return; }
+  if (message.pageId && message.pageId !== pageId) return;
   if (message.type === 'render') render(message.payload);
+  else if (message.type === 'renderChunk') consumeFragments(message.version, message.offset, message.fragments, message.nextOffset, message.done);
   else if (message.type === 'bootstrap') {
     if (!message.state || message.state.preferencesRevision < snapshot.preferencesRevision) return;
     snapshot = message.state; layout.setSequence(message.sequence ?? 0);
     if (typeof message.active === 'boolean') document.body.dataset.active = String(message.active);
-    applyPreferences(snapshot.preferences);
-    recentList(required('recent-list'), snapshot.recent); recentList(required('closed-list'), snapshot.closed, true);
-    recentList(document.getElementById('home-recent'), snapshot.recent.slice(0, 8));
+    if (!preferenceFrame) { preferenceFrame = true; requestAnimationFrame(() => { preferenceFrame = false; applyPreferences(snapshot.preferences); }); }
+    if (!required('recent-panel').hidden) {
+      recentList(required('recent-list'), snapshot.recent); recentList(required('closed-list'), snapshot.closed, true);
+    }
+    if (home) recentList(document.getElementById('home-recent'), snapshot.recent.slice(0, 8));
+  } else if (message.type === 'commitAccepted' && current?.version === message.version && rendering === message.version) {
+    committedVersion = message.version; document.body.dataset.contentReady = 'true';
+    for (const timer of ackTimers) clearTimeout(timer); ackTimers = []; required('copy-state').textContent = '';
+    enableControls(true); sendContext();
+    const result = navigationResult;
+    if (result && result.version === message.version) { send({ type: 'navigated', ...result }); navigationResult = undefined; }
+    layout.publish();
+  } else if (message.type === 'uiCommand' && current?.version === message.version && committedVersion === message.version) {
+    if (message.requestId <= lastUiCommand) return; lastUiCommand = message.requestId;
+    headingCommand(message.action, message.anchorIndex);
   } else if (message.type === 'loading') {
     if (!Number.isSafeInteger(message.version) || message.version < latestRequest) return;
-    latestRequest = message.version; state.textContent = '正在读取…';
+    latestRequest = message.version;
+    modal.close('loading');
+    if (pendingRender?.payload.version !== message.version) pendingRender = undefined;
+    state.textContent = '正在读取…';
     loading = true; scroll.setAttribute('aria-busy', 'true');
     if (message.stage === 'parse') state.textContent = message.large ? '正在解析大文档…' : '正在解析…';
     required('recovery').hidden = false; required('cancel-load').hidden = false;
@@ -361,35 +577,73 @@ window.addEventListener('message', (event: MessageEvent) => {
     if (!current) content.textContent = '正在读取 Markdown 文档…';
   } else if (message.type === 'error') {
     if (!Number.isSafeInteger(message.version) || message.version < latestRequest) return;
-    latestRequest = message.version; rendering = -1; loading = false; stale = Boolean(message.stale);
+    latestRequest = message.version; rendering = -1; pendingRender = undefined; loading = false; stale = Boolean(message.stale);
+    content.style.visibility = '';
     scroll.setAttribute('aria-busy', 'false'); required('cancel-load').hidden = true;
     state.textContent = stale ? '只读 · 旧快照' : '无法读取';
     announce((stale ? '当前显示为旧快照。' : '') + String(message.message));
+    if (!current) pendingFind = false;
     required('recovery').hidden = false;
     if (!current) content.textContent = '无法显示文档，请重试刷新或选择其他 Markdown 文件。';
   } else if (message.type === 'jump' && (current?.version === message.version || rendering === message.version)) {
     if (message.requestId !== undefined && message.requestId < latestNavigation) return;
     latestNavigation = Math.max(latestNavigation, message.requestId ?? 0);
-    const navigation = pendingJump = { version: message.version, id: String(message.id), requestId: message.requestId, epoch: navigationEpoch };
-    requestAnimationFrame(() => { if (current?.version === message.version && pendingJump === navigation && navigation.epoch === navigationEpoch) { jump(navigation.id); pendingJump = undefined; if (navigation.requestId) send({ type: 'navigated', version: message.version, requestId: navigation.requestId }); } });
+    modal.close('navigation');
+    const navigation = pendingJump = { version: message.version, target: message.target, requestId: message.requestId, epoch: navigationEpoch };
+    requestAnimationFrame(() => { if (current?.version === message.version && pendingJump === navigation && navigation.epoch === navigationEpoch) {
+      const ok = jump(navigation.target); pendingJump = undefined;
+      if (navigation.requestId) {
+        const result = { version: message.version, requestId: navigation.requestId, result: ok ? 'ok' as const : 'missing' as const, position: layout.capture() };
+        if (committedVersion === message.version) send({ type: 'navigated', ...result }); else navigationResult = result;
+      }
+    } });
   } else if (message.type === 'restorePosition') {
     if (message.requestId !== undefined && message.requestId < latestNavigation) return;
     latestNavigation = Math.max(latestNavigation, message.requestId ?? 0);
     pendingPosition = { version: message.version, position: message.position, requestId: message.requestId };
-    if (current?.version === message.version) { layout.restore(message.position); if (message.requestId) send({ type: 'navigated', version: message.version, requestId: message.requestId }); pendingPosition = undefined; }
+    if (current?.version === message.version) {
+      modal.close('navigation'); layout.restore(message.position);
+      if (message.requestId) {
+        const result = { version: message.version, requestId: message.requestId, result: 'ok' as const, position: layout.capture() };
+        if (committedVersion === message.version) send({ type: 'navigated', ...result }); else navigationResult = result;
+      }
+      pendingPosition = undefined;
+    }
   } else if (message.type === 'resource') resource(message.version, message.index, message);
   else if (message.type === 'resourcesDone' && Number.isSafeInteger(message.version) && message.version >= latestRequest) {
     resourceCompletion.set(message.version, message.warnings);
-    if (current?.version === message.version) { if (!stale) announce(message.warnings.join(' ')); layout.recalculate(); }
+    if (current?.version === message.version) { if (!stale) announce(message.warnings.join(' ')); scheduleLayout(); }
   }
-  else if (message.type === 'copied' && current?.version === message.version) {
-    clearTimeout(copyTimer); required('copy-state').textContent = '代码已复制'; copyTimer = setTimeout(() => { required('copy-state').textContent = ''; }, 2000);
-  } else if (message.type === 'viewState') { document.body.dataset.active = String(message.active); find.clear(); if (message.active) { layout.recalculate(); updateProgress(); } else layout.cancel(); }
+  else if (message.type === 'copyResult' && current?.version === message.version) {
+    const item = copies.get(message.requestId);
+    if (!item || item.version !== message.version || item.kind !== message.kind || item.index !== message.index) return;
+    copyFeedback(item.kind, item.index, ({ pending: '正在复制…', copied: '已复制', failed: '复制失败，请重试', busy: '复制队列繁忙，请稍后重试', canceled: '复制已取消' } as Record<string, string>)[message.status] ?? '');
+    if (message.status !== 'pending') { clearTimeout(item.timer); copies.delete(message.requestId); if (item.button.isConnected) item.button.disabled = false; }
+  } else if (message.type === 'viewState') {
+    document.body.dataset.active = String(message.active); find.clear();
+    if (message.active) { layout.recalculate(); updateProgress(); enableControls(committedVersion === current?.version); sendContext(); }
+    else { modal.close('inactive'); layout.cancel(); enableControls(false); }
+  }
   else if (message.type === 'ui') handleUi(message.action);
 });
 codeTheme(); new MutationObserver(codeTheme).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { headingsDirty = true; layout.recalculate(); updateProgress(); }).observe(content);
-if (document.fonts?.ready) void document.fonts.ready.then(() => layout.recalculate());
+document.addEventListener('focusin', sendContext);
+document.addEventListener('focusout', () => { requestAnimationFrame(sendContext); });
+document.addEventListener('compositionstart', () => { composing = true; sendContext(); });
+document.addEventListener('compositionend', () => { composing = false; sendContext(); });
+let layoutScheduled = false;
+function scheduleLayout(): void {
+  headingsDirty = true;
+  if (layoutScheduled) return;
+  layoutScheduled = true;
+  requestAnimationFrame(() => {
+    layoutScheduled = false;
+    if (pendingRender) return;
+    layout.recalculate(); updateProgress(); tableViewer.measure(content);
+  });
+}
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(scheduleLayout).observe(content);
+if (document.fonts?.ready) void document.fonts.ready.then(scheduleLayout);
 updateSidebar();
 if (home) required('outline').textContent = '打开文档后显示标题';
 send({ type: 'ready' });

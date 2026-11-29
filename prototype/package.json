@@ -1,8 +1,8 @@
 {
   "name": "vscmdr-prototype",
-  "displayName": "VscMdr",
+  "displayName": "VscMdR",
   "description": "Open local Markdown in a dedicated read-only view.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "local-vscmdr",
   "private": true,
   "engines": {
@@ -24,76 +24,138 @@
   },
   "contributes": {
     "iconThemes": [
-      { "id": "vscmdr-file-icons", "label": "VscMdr Markdown", "path": "./icons/vscmdr-icon-theme.json" }
+      {
+        "id": "vscmdr-file-icons",
+        "label": "VscMdR Markdown",
+        "path": "./icons/vscmdr-icon-theme.json"
+      }
     ],
     "commands": [
-      { "command": "vscmdr.toggleOutline", "title": "VscMdr: 切换大纲", "icon": "$(layout-sidebar-left)", "enablement": "vscmdr.documentActive" },
-      { "command": "vscmdr.encoding", "title": "VscMdr: 以编码重新读取…", "icon": "$(symbol-text)", "enablement": "vscmdr.documentActive" },
-      { "command": "vscmdr.copyPath", "title": "VscMdr: 复制完整路径", "icon": "$(copy)", "enablement": "vscmdr.documentActive" },
-      { "command": "vscmdr.revealFile", "title": "VscMdr: 在资源管理器中显示", "icon": "$(folder-opened)", "enablement": "vscmdr.documentActive" },
-      { "command": "vscmdr.findNext", "title": "VscMdr: 查找下一处", "enablement": "vscmdr.documentActive" },
-      { "command": "vscmdr.findPrevious", "title": "VscMdr: 查找上一处", "enablement": "vscmdr.documentActive" },
+      {
+        "command": "vscmdr.toggleOutline",
+        "title": "VscMdR: 切换大纲",
+        "icon": "$(layout-sidebar-left)",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.encoding",
+        "title": "VscMdR: 以编码重新读取…",
+        "icon": "$(symbol-text)",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.copyPath",
+        "title": "VscMdR: 复制完整路径",
+        "icon": "$(copy)",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.revealFile",
+        "title": "VscMdR: 在资源管理器中显示",
+        "icon": "$(folder-opened)",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.findNext",
+        "title": "VscMdR: 查找下一处",
+        "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.findPrevious",
+        "title": "VscMdR: 查找上一处",
+        "enablement": "vscmdr.documentActive"
+      },
       {
         "command": "vscmdr.open",
-        "title": "VscMdr: 打开 Markdown 文件",
+        "title": "VscMdR: 打开 Markdown 文件",
         "icon": "$(folder-opened)"
       },
       {
         "command": "vscmdr.home",
-        "title": "VscMdr: 阅读起始页",
+        "title": "VscMdR: 阅读起始页",
         "icon": "$(home)"
       },
       {
         "command": "vscmdr.recent",
-        "title": "VscMdr: 最近阅读",
+        "title": "VscMdR: 最近阅读",
         "icon": "$(history)"
       },
       {
         "command": "vscmdr.settings",
-        "title": "VscMdr: 阅读设置",
+        "title": "VscMdR: 阅读设置",
         "icon": "$(settings-gear)"
       },
       {
         "command": "vscmdr.back",
-        "title": "VscMdr: 后退",
+        "title": "VscMdR: 后退",
         "icon": "$(arrow-left)",
         "enablement": "vscmdr.canBack"
       },
       {
         "command": "vscmdr.forward",
-        "title": "VscMdr: 前进",
+        "title": "VscMdR: 前进",
         "icon": "$(arrow-right)",
         "enablement": "vscmdr.canForward"
       },
       {
         "command": "vscmdr.restoreClosed",
-        "title": "VscMdr: 恢复最近关闭",
+        "title": "VscMdR: 恢复最近关闭",
         "icon": "$(discard)",
         "enablement": "vscmdr.canRestore"
       },
       {
         "command": "vscmdr.find",
-        "title": "VscMdr: 文档内查找",
+        "title": "VscMdR: 文档内查找",
         "icon": "$(search)",
         "enablement": "vscmdr.documentActive"
       },
       {
         "command": "vscmdr.registerDefault",
-        "title": "VscMdr: 设为默认打开方式…",
+        "title": "VscMdR: 设为默认打开方式…",
         "icon": "$(link-external)",
         "enablement": "vscmdr.session"
       },
       {
         "command": "vscmdr.refresh",
-        "title": "VscMdr: 刷新文档",
+        "title": "VscMdR: 刷新文档",
         "icon": "$(refresh)",
         "enablement": "vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.fontIncrease",
+        "title": "VscMdR: 放大正文字号",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen"
+      },
+      {
+        "command": "vscmdr.fontDecrease",
+        "title": "VscMdR: 缩小正文字号",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen"
+      },
+      {
+        "command": "vscmdr.fontReset",
+        "title": "VscMdR: 重置正文字号",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen"
+      },
+      {
+        "command": "vscmdr.pickHeading",
+        "title": "VscMdR: 快速跳转标题…",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings"
+      },
+      {
+        "command": "vscmdr.headingPrevious",
+        "title": "VscMdR: 上一章节",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings"
+      },
+      {
+        "command": "vscmdr.headingNext",
+        "title": "VscMdR: 下一章节",
+        "enablement": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings"
       }
     ],
     "customEditors": [
       {
         "viewType": "vscmdr.reader",
-        "displayName": "VscMdr 只读阅读",
+        "displayName": "VscMdR 只读阅读",
         "selector": [
           {
             "filenamePattern": "*.[mM][dD]"
@@ -109,8 +171,16 @@
       }
     ],
     "keybindings": [
-      { "command": "vscmdr.findNext", "key": "f3", "when": "vscmdr.session && vscmdr.documentActive" },
-      { "command": "vscmdr.findPrevious", "key": "shift+f3", "when": "vscmdr.session && vscmdr.documentActive" },
+      {
+        "command": "vscmdr.findNext",
+        "key": "f3",
+        "when": "vscmdr.session && vscmdr.documentActive"
+      },
+      {
+        "command": "vscmdr.findPrevious",
+        "key": "shift+f3",
+        "when": "vscmdr.session && vscmdr.documentActive"
+      },
       {
         "command": "vscmdr.open",
         "key": "ctrl+o",
@@ -140,12 +210,42 @@
         "command": "vscmdr.refresh",
         "key": "ctrl+r",
         "when": "vscmdr.session"
+      },
+      {
+        "command": "vscmdr.fontIncrease",
+        "key": "ctrl+alt+=",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
+      },
+      {
+        "command": "vscmdr.fontDecrease",
+        "key": "ctrl+alt+-",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
+      },
+      {
+        "command": "vscmdr.fontReset",
+        "key": "ctrl+alt+0",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
+      },
+      {
+        "command": "vscmdr.pickHeading",
+        "key": "ctrl+shift+o",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
+      },
+      {
+        "command": "vscmdr.headingPrevious",
+        "key": "alt+up",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
+      },
+      {
+        "command": "vscmdr.headingNext",
+        "key": "alt+down",
+        "when": "vscmdr.session && vscmdr.documentActive && vscmdr.contentReady && !vscmdr.pageModal && !vscmdr.headingPickerOpen && vscmdr.hasHeadings && !vscmdr.readerTextInput && !vscmdr.readerComposing && !inputFocus"
       }
     ],
     "submenus": [
       {
         "id": "vscmdr.readingMenu",
-        "label": "VscMdr 阅读菜单",
+        "label": "VscMdR 阅读菜单",
         "icon": "$(gear)"
       }
     ],
@@ -188,10 +288,22 @@
         }
       ],
       "vscmdr.readingMenu": [
-        { "command": "vscmdr.toggleOutline", "group": "1_reading@4" },
-        { "command": "vscmdr.encoding", "group": "1_reading@5" },
-        { "command": "vscmdr.copyPath", "group": "1_reading@6" },
-        { "command": "vscmdr.revealFile", "group": "1_reading@7" },
+        {
+          "command": "vscmdr.toggleOutline",
+          "group": "1_reading@4"
+        },
+        {
+          "command": "vscmdr.encoding",
+          "group": "1_reading@5"
+        },
+        {
+          "command": "vscmdr.copyPath",
+          "group": "1_reading@6"
+        },
+        {
+          "command": "vscmdr.revealFile",
+          "group": "1_reading@7"
+        },
         {
           "command": "vscmdr.home",
           "group": "1_reading@0"
@@ -212,6 +324,30 @@
           "command": "vscmdr.registerDefault",
           "when": "vscmdr.session",
           "group": "2_system@0"
+        },
+        {
+          "command": "vscmdr.fontIncrease",
+          "group": "1_reading_enhanced@0"
+        },
+        {
+          "command": "vscmdr.fontDecrease",
+          "group": "1_reading_enhanced@1"
+        },
+        {
+          "command": "vscmdr.fontReset",
+          "group": "1_reading_enhanced@2"
+        },
+        {
+          "command": "vscmdr.pickHeading",
+          "group": "1_reading_enhanced@3"
+        },
+        {
+          "command": "vscmdr.headingPrevious",
+          "group": "1_reading_enhanced@4"
+        },
+        {
+          "command": "vscmdr.headingNext",
+          "group": "1_reading_enhanced@5"
         }
       ]
     }
@@ -219,14 +355,17 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node scripts/build.mjs",
-    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs tests/polish.test.cjs",
-    "test:critical": "npm run build && node --test tests/polish.test.cjs && node --test --test-name-pattern=critical: tests/webview.test.cjs"
+    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs tests/polish.test.cjs tests/performance.test.cjs",
+    "test:critical": "npm run test:enhancements",
+    "test:startup": "npm run build && node --test tests/performance.test.cjs && node --test --test-name-pattern=optimization: tests/webview.test.cjs",
+    "test:enhancements": "npm run build && node --test tests/enhancements.test.cjs tests/performance.test.cjs"
   },
   "dependencies": {
     "highlight.js": "11.12.0",
     "iconv-lite": "0.7.3",
     "image-size": "2.1.0",
     "markdown-it": "14.3.3",
+    "markdown-it-footnote": "4.0.0",
     "markdown-it-task-lists": "2.1.1",
     "sanitize-html": "2.18.2"
   },

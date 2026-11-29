@@ -3,7 +3,7 @@ param([string]$CodePath, [string]$FilePath, [string]$DataDirectory)
 $ErrorActionPreference = 'Stop'
 $vscRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $vscVersion = (Get-Content -LiteralPath (Join-Path $vscRoot 'prototype\package.json') -Encoding UTF8 -Raw | ConvertFrom-Json).version
-$vscExe = Join-Path $vscRoot ('dist\VscMdr-' + $vscVersion + '-win-x64\VscMdr.exe')
+$vscExe = Join-Path $vscRoot ('dist\VscMdR-' + $vscVersion + '-win-x64\VscMdR.exe')
 if (-not (Test-Path -LiteralPath $vscExe)) { throw 'Build first: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1' }
 $vscArguments = @()
 if (-not $DataDirectory) { $DataDirectory = Join-Path $vscRoot 'data' }
@@ -16,4 +16,4 @@ if ($CodePath) {
 }
 if ($FilePath) { $vscArguments += @('--open', [IO.Path]::GetFullPath($FilePath)) }
 & $vscExe @vscArguments | Out-Host
-if ($LASTEXITCODE -ne 0) { throw ('VscMdr exited with code ' + $LASTEXITCODE) }
+if ($LASTEXITCODE -ne 0) { throw ('VscMdR exited with code ' + $LASTEXITCODE) }

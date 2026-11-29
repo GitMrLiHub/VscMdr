@@ -8,6 +8,7 @@ const { createHost, ready, until } = require('./helpers.cjs');
 
 test('critical: dedicated UI migration hides trust prompts without changing reading preferences or ordinary VS Code', async t => {
   const host = await createHost(t, { prototype: true });
+  await until(() => host.context.globalState.get('readingUiDefaultsVersion') === '0.4.0', 'deferred UI migration');
   for (const [key, value] of [['security.workspace.trust.startupPrompt', 'never'], ['security.workspace.trust.banner', 'never'],
     ['security.workspace.trust.untrustedFiles', 'open'], ['workbench.iconTheme', 'vscmdr-file-icons']]) {
     assert(host.updates.some(update => update[0] === key && update[1] === value));

@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { imageSize } from 'image-size';
 import { createHash } from 'node:crypto';
-import iconv from 'iconv-lite';
 import { MAX_DOCUMENT_BYTES, SOFT_DOCUMENT_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, MAX_LINE_LENGTH, MAX_TEXT_CHARACTERS, MAX_LARGE_LINE_BYTES } from './limits';
 import type { TextEncoding } from './models';
 
@@ -75,6 +74,7 @@ export async function readMarkdownDetailed(filePath: string, signal?: AbortSigna
     try { text = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
     catch (error) {
       if (!(error instanceof RangeError)) throw error;
+      const { default: iconv } = await import('iconv-lite');
       text = iconv.decode(bytes, encoding);
       if (!iconv.encode(text, encoding).equals(bytes)) throw new Error('编码包含无效字节。');
     }

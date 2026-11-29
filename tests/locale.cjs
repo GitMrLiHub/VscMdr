@@ -10,7 +10,7 @@ const run = promisify(execFile);
 const project = path.resolve(__dirname, '..');
 const version = require('../prototype/package.json').version;
 const language = require('../scripts/language-pack.lock.json');
-const release = path.join(project, 'dist', 'VscMdr-' + version + '-win-x64');
+const release = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64');
 const evidence = path.join(project, 'docs/verification/audit-20261128/locale');
 const results = [];
 let root, profile, port, code, active;
@@ -22,7 +22,7 @@ async function until(fn, label) {
 }
 async function check(name, fn) { await fn(); results.push({ name, passed: true }); console.log('PASS ' + name); }
 async function launch(file) {
-  await run(path.join(release, 'VscMdr.exe'), ['--quiet', '--data-dir', profile, '--code', code, '--open', file], {
+  await run(path.join(release, 'VscMdR.exe'), ['--quiet', '--data-dir', profile, '--code', code, '--open', file], {
     env: { ...process.env, VSCMDR_TEST_MODE: '1', VSCMDR_TEST_PORT: String(port) }, windowsHide: true, timeout: 20000
   });
 }
@@ -31,7 +31,7 @@ async function page(file) {
   const browser = await until(() => workbench(port), 'workbench');
   try { await browser.call('Page.bringToFront'); } finally { browser.close(); }
   active = await until(() => reader(port, false, file), 'reader');
-  await until(() => active.evaluate('document.querySelector("#content h1")?.textContent === "VscMdr"'), 'Markdown render');
+  await until(() => active.evaluate('document.querySelector("#content h1")?.textContent === "VscMdR"'), 'Markdown render');
   return active;
 }
 async function close() {

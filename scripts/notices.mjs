@@ -4,7 +4,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.resolve(process.argv[2]);
 const lock = JSON.parse(await readFile(path.join(root, 'prototype/package-lock.json'), 'utf8'));
-let text = 'VscMdr ' + lock.version + ' third-party components\n\nVS Code is used from an existing installation and is not redistributed.\nThe launcher uses Windows system libraries and statically linked MSVC runtime code.\nNo .NET or SQLite libraries are redistributed.\n';
+let text = 'VscMdR ' + lock.version + ' third-party components\n\nVS Code is used from an existing installation and is not redistributed.\nThe launcher uses Windows system libraries and statically linked MSVC runtime code.\nNo .NET or SQLite libraries are redistributed.\n';
 for (const [name, entry] of Object.entries(lock.packages)) {
   if (!name || entry.dev) continue;
   const folder = path.join(root, 'prototype', name);

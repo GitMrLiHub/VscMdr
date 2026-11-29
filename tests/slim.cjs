@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const { reader, Cdp, titlebarAction, titlebarState, closeWorkbench } = require('./cdp.cjs');
 const project = path.resolve(__dirname, '..');
 const version=require('../prototype/package.json').version;
-const exe = path.join(project, 'dist/VscMdr-'+version+'-win-x64/VscMdr.exe');
+const exe = path.join(project, 'dist/VscMdR-'+version+'-win-x64/VscMdR.exe');
 const evidence = path.join(project, 'docs/verification/v' + version + '/reading');
 const results = [];
 const smoke = process.argv.includes('--smoke');
@@ -58,7 +58,7 @@ async function registrationMenu(screenshot) {
   try {
     await browser.call('Page.bringToFront');
     await browser.evaluate('(()=>{const e=document.querySelector(".part.titlebar .action-label.codicon-gear"),r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));})()');
-    const expression='(()=>{const e=[...document.querySelectorAll(".monaco-menu .action-label")].find(e=>e.textContent==="VscMdr: 设为默认打开方式…");return e?{disabled:Boolean(e.closest("[aria-disabled=true],.action-item.disabled"))}:null;})()';
+    const expression='(()=>{const e=[...document.querySelectorAll(".monaco-menu .action-label")].find(e=>e.textContent==="VscMdR: 设为默认打开方式…");return e?{disabled:Boolean(e.closest("[aria-disabled=true],.action-item.disabled"))}:null;})()';
     const item=await until(()=>browser.evaluate(expression),'default app menu item');assert.equal(item.disabled,false);
     if(screenshot)await capture(screenshot);
     await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -105,7 +105,7 @@ async function registrationMenu(screenshot) {
     const p=await page(first);
     assert.equal(await p.evaluate('document.querySelector("header")'),null);
     for(const icon of ['folder-opened','arrow-left','arrow-right','search','refresh','gear']){
-      const state=await titlebarState(port,icon);assert(state?.visible,icon);assert(state.label.startsWith('VscMdr'),icon);
+      const state=await titlebarState(port,icon);assert(state?.visible,icon);assert(state.label.startsWith('VscMdR'),icon);
       assert(state.glyph && state.glyph!=='none',icon+' glyph');
     }
     assert.equal((await titlebarState(port,'arrow-left')).disabled,true);

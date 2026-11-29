@@ -1,9 +1,0 @@
-{
-  "date": "2026-11-28",
-  "version": "0.3.2",
-  "command": "npm --prefix prototype test",
-  "typecheck": true,
-  "tests": 75,
-  "passed": 75,
-  "failed": 0
-}

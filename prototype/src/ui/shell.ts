@@ -16,6 +16,7 @@ export function createShell(webview: vscode.Webview, extensionUri: vscode.Uri, h
     setting('字号', '<input name="fontSizePx" type="number" min="12" max="32" step="1">'),
     setting('行间距', '<input name="lineHeight" type="number" min="1.2" max="2.4" step="0.05">'),
     setting('正文宽度', '<input name="contentMaxWidthPx" type="number" min="480" max="1600" step="20">'),
+    setting('代码默认换行', '<input name="codeWrap" type="checkbox">'),
     setting('显示大纲', '<input name="outlineVisible" type="checkbox">'),
     setting('大纲宽度', '<input name="outlineWidthPx" type="number" min="160" max="480" step="10">'),
     setting('默认展开层级', select('outlineExpandDepth', [['all', '全部'], ...[1, 2, 3, 4, 5, 6].map(i => [String(i), String(i)] as [string, string])])),
@@ -25,7 +26,7 @@ export function createShell(webview: vscode.Webview, extensionUri: vscode.Uri, h
   return { token, html: [
     '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta http-equiv="Content-Security-Policy" content="' + csp + '">',
-    '<link rel="stylesheet" href="' + asset('reader.css') + '"><link id="code-light" rel="stylesheet" href="' + asset('code-light.css') + '"><link id="code-dark" rel="stylesheet" href="' + asset('code-dark.css') + '"><title>VscMdr</title></head>',
+    '<link rel="stylesheet" href="' + asset('reader.css') + '"><link id="code-light" rel="stylesheet" href="' + asset('code-light.css') + '"><link id="code-dark" rel="stylesheet" href="' + asset('code-dark.css') + '"><title>VscMdR</title></head>',
     '<body data-home="' + home + '" data-token="' + token + '"><div id="reading-surface">',
     '<div id="notice" role="status" hidden></div><div id="recovery" class="alert" hidden>',
     '<label for="encoding">读取编码：</label><select id="encoding"><option value="utf-8">UTF-8</option><option value="gbk">GBK</option><option value="gb18030">GB18030</option></select>',
@@ -53,6 +54,11 @@ export function createShell(webview: vscode.Webview, extensionUri: vscode.Uri, h
     '<h3>最近关闭</h3><input id="closed-filter" type="search" maxlength="256" placeholder="按文件名或路径过滤" aria-label="过滤最近关闭"><div id="closed-list"></div>', button('clear-recent', '清空最近阅读列表'), '</section>',
     '<section id="settings" class="drawer" role="dialog" aria-modal="true" aria-label="阅读设置" hidden><div class="drawer-head"><h2>阅读设置</h2>', button('settings-close', '关闭'), '</div>',
     settings, '<div class="settings-actions">', button('reset-settings', '恢复默认'), '</div></section>',
+    '<section id="image-panel" class="reader-modal" role="dialog" aria-modal="true" aria-label="查看图片" hidden><div class="modal-head"><span id="image-description"></span>',
+    button('image-fit', '适应窗口'), button('image-actual', '原始尺寸'), button('image-out', '−', '缩小'), '<span id="image-scale" role="status"></span>', button('image-in', '+', '放大'), button('image-close', '关闭'),
+    '</div><div id="image-viewport" tabindex="0" aria-label="图片视口，可拖动或使用方向键"><img id="image-view-content" alt="" draggable="false"></div><p class="modal-help">滚轮缩放 · 拖动平移 · 0 适应窗口 · 1 原始尺寸 · Esc 关闭</p></section>',
+    '<section id="table-panel" class="reader-modal reader-body" role="dialog" aria-modal="true" aria-label="展开表格" hidden><div class="modal-head"><span id="table-description"></span>',
+    button('table-modal-copy', '复制表格'), '<span id="table-modal-status" role="status"></span>', button('table-close', '关闭'), '</div><div id="table-viewport" class="table-scroll" tabindex="0" aria-label="展开的表格"></div></section>',
     '<div id="find-layer" aria-hidden="true"></div><script nonce="' + token + '" src="' + asset('main.js') + '"></script></body></html>'
   ].join('') };
 }

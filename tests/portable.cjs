@@ -9,7 +9,7 @@ const { reader, Cdp, titlebarAction, closeWorkbench } = require('./cdp.cjs');
 const runFile = promisify(execFile);
 const project = path.resolve(__dirname,'..');
 const version = require('../prototype/package.json').version;
-const exe = path.join(project,'dist','VscMdr-'+version+'-win-x64','VscMdr.exe');
+const exe = path.join(project,'dist','VscMdR-'+version+'-win-x64','VscMdR.exe');
 const evidence = path.join(project, 'docs/verification/audit-20261128/portable');
 const results = [], browsers = new Set();
 let root, code, sourceCode, activePage;
@@ -90,14 +90,14 @@ async function snapshot(folder){
   await check('original adjacent data remains byte-for-byte unchanged during isolated launches',async()=>{
     const after=await snapshot(sourceData);assert.deepEqual(after,before);await fs.writeFile(path.join(evidence,'original-data-hashes.json'),JSON.stringify({unchanged:true,before,after},null,2));
   });
-  await check('legacy VscMdr code-user-data is migrated without overwriting user settings',async()=>{
+  await check('legacy VscMdR code-user-data is migrated without overwriting user settings',async()=>{
     const legacyRoot=path.join(root,'legacy-reader'),legacy=path.join(legacyRoot,'code-user-data');await fs.mkdir(path.join(legacy,'User'),{recursive:true});
     await fs.writeFile(path.join(legacy,'legacy-marker.txt'),'legacy state retained');await fs.writeFile(path.join(legacy,'User/settings.json'),JSON.stringify({'editor.fontSize':23,'telemetry.telemetryLevel':'off','window.restoreWindows':'none'}));
     await run(['--data-dir',legacyRoot,'--code',code,'--open',document],migrationPort);browsers.add(migrationPort);await page(migrationPort,document);
     assert.equal(await fs.readFile(path.join(legacyRoot,'user-data/legacy-marker.txt'),'utf8'),'legacy state retained');assert(!await fs.stat(legacy).then(()=>true,()=>false));
     assert.equal(JSON.parse(await fs.readFile(path.join(legacyRoot,'user-data/User/settings.json'),'utf8'))['editor.fontSize'],23);await close(migrationPort);
   });
-  const oldExe=path.join(project,'dist/VscMdr-0.3.0-win-x64/VscMdr.exe');
+  const oldExe=path.join(project,'dist/VscMdR-0.3.0-win-x64/VscMdR.exe');
   if(await fs.stat(oldExe).then(()=>true,()=>false)&&!await fs.stat(path.join(path.dirname(sourceCode),'data')).then(()=>true,()=>false)){
     await check('actual 0.3.0 reading preferences survive upgrade to redirected portable data',async()=>{
       const legacyRoot=path.join(root,'actual-v030-profile'),legacyPort=controlPort+1100;

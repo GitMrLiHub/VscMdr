@@ -3,7 +3,7 @@ param([switch]$Execute)
 $ErrorActionPreference = 'Stop'
 $vscRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
 $vscTargets = @('host\bin', 'host\obj', '.tools\dotnet', '.tools\dotnet-sdk.zip')
-$vscProcesses = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('Code.exe','VscMdr.exe','dotnet.exe') })
+$vscProcesses = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('Code.exe','VscMdR.exe','dotnet.exe') })
 foreach ($vscParent in @('.tools','prototype\.audit')) {
     $vscDirectory = Join-Path $vscRoot $vscParent
     if (Test-Path -LiteralPath $vscDirectory) {

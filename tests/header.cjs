@@ -9,9 +9,9 @@ const { reader, workbench, titlebarAction, titlebarState, closeWorkbench } = req
 const runFile = promisify(execFile);
 const project = path.resolve(__dirname, '..');
 const version = require('../prototype/package.json').version;
-const release = path.join(project, 'dist', 'VscMdr-' + version + '-win-x64');
-const oldExe = path.join(project, 'dist/VscMdr-0.3.1-win-x64/VscMdr.exe');
-const unfixedExe = path.join(project, 'dist/VscMdr-0.3.2-win-x64/VscMdr.exe');
+const release = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64');
+const oldExe = path.join(project, 'dist/VscMdR-0.3.1-win-x64/VscMdR.exe');
+const unfixedExe = path.join(project, 'dist/VscMdR-0.3.2-win-x64/VscMdR.exe');
 const source = path.join(project, 'README.md');
 const evidence = path.join(project, 'docs/verification/audit-20261128/header');
 const results = [];
@@ -37,7 +37,7 @@ async function launch(exe, args = []) {
 async function page(home = false) {
   activePage?.cdp.close(); await delay(200);
   activePage = await until(() => reader(port, home, home ? undefined : source), 'active reading page');
-  if (!home) await until(() => activePage.evaluate('document.querySelector("#content h1")?.textContent === "VscMdr" && document.getElementById("state").textContent.startsWith("只读")'), 'README render');
+  if (!home) await until(() => activePage.evaluate('document.querySelector("#content h1")?.textContent === "VscMdR" && document.getElementById("state").textContent.startsWith("只读")'), 'README render');
   return activePage;
 }
 async function registered() {
@@ -59,7 +59,7 @@ async function close() {
 }
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 (async () => {
-  await fs.access(oldExe); await fs.access(unfixedExe); await fs.access(path.join(release, 'VscMdr.exe'));
+  await fs.access(oldExe); await fs.access(unfixedExe); await fs.access(path.join(release, 'VscMdR.exe'));
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'vscmdr-header-integration-'));
   profile = path.join(root, 'existing-profile'); port = 31400 + Math.floor(Math.random() * 300);
   code = process.env.VSCMDR_TEST_CODE ?? path.join((await fs.readFile(path.join(project, 'prototype/.audit/runtime-path.txt'), 'utf8')).trim(), 'Code.exe');
@@ -85,7 +85,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
     await close();
   });
   await check('fixed upgrade registers the current extension and preserves reading preferences', async () => {
-    await launch(path.join(release, 'VscMdr.exe'), ['--open', source]); const p = await page();
+    await launch(path.join(release, 'VscMdR.exe'), ['--open', source]); const p = await page();
     assert.equal((await registered()).version, version);
     const backup = JSON.parse(await fs.readFile(path.join(profile, 'extensions/extensions.json.vscmdr-backup'), 'utf8'));
     assert.equal(backup.find(entry => entry.identifier.id === 'local-vscmdr.vscmdr-prototype').version, '0.3.1');
@@ -95,7 +95,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
   await check('the entire old page toolbar is absent while the Markdown heading is preserved', async () => {
     const p = await page(); assert.equal(await p.evaluate('document.querySelector("header")'), null);
     for (const id of ['settings-open', 'back', 'forward', 'find', 'refresh']) assert.equal(await p.evaluate('document.getElementById(' + JSON.stringify(id) + ')'), null, id);
-    assert.equal(await p.evaluate('document.querySelector("#content h1").textContent'), 'VscMdr');
+    assert.equal(await p.evaluate('document.querySelector("#content h1").textContent'), 'VscMdR');
     await capture('reader.png');
   });
   await check('native titlebar actions and the reading menu remain usable without a page header', async () => {
@@ -107,14 +107,14 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
     await p.evaluate('document.getElementById("settings-close").click()');
   });
   await check('restart keeps the header hidden on the empty reading home', async () => {
-    await close(); await launch(path.join(release, 'VscMdr.exe')); const home = await page(true);
+    await close(); await launch(path.join(release, 'VscMdR.exe')); const home = await page(true);
     assert.equal(await home.evaluate('document.querySelector("header")'), null); assert.equal((await titlebarState(port, 'search')).disabled, true);
     await until(() => home.evaluate('getComputedStyle(document.getElementById("document")).fontSize === "20px"'), 'home preferences applied');
     await close();
   });
   await check('a fresh data directory opens README without the old page toolbar', async () => {
     profile = path.join(root, 'fresh-profile');
-    await launch(path.join(release, 'VscMdr.exe'), ['--open', source]); const p = await page();
+    await launch(path.join(release, 'VscMdR.exe'), ['--open', source]); const p = await page();
     assert.equal(await p.evaluate('document.querySelector("header")'), null);
     assert.equal((await registered()).version, version);
   });

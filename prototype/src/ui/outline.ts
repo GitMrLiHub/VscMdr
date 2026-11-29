@@ -28,6 +28,8 @@ export class OutlineController {
   private children = new Map<string, string[]>();
   private initial?: OutlineUiState;
   private saveTimer?: ReturnType<typeof setTimeout>;
+  private visible = false;
+  private dirty = true;
   private filter = document.getElementById('outline-filter') as HTMLInputElement;
   private pane = document.getElementById('outline-pane')!;
 
@@ -72,7 +74,11 @@ export class OutlineController {
     }
     for (const id of this.expanded) if (!current.has(id)) this.expanded.delete(id);
     this.render();
-    if (this.initial && headings.length) { this.pane.scrollTop = this.initial.scrollTop; this.initial = undefined; }
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    if (visible && this.dirty) this.render();
   }
 
   highlight(id?: string): void {
@@ -113,6 +119,8 @@ export class OutlineController {
   }
 
   private render(): void {
+    if (!this.visible) { this.dirty = true; return; }
+    this.dirty = false;
     const hadFocus = this.root.contains(document.activeElement), scrollTop = this.pane.scrollTop;
     this.parents.clear(); this.children.clear();
     const query = this.query.trim().toLocaleLowerCase();
@@ -151,6 +159,7 @@ export class OutlineController {
     if (active) { active.tabIndex = 0; this.focused = active.dataset.heading; }
     if (!list.children.length) this.root.textContent = '没有匹配的标题';
     this.pane.scrollTop = scrollTop;
+    if (this.initial && this.headings.length) { this.pane.scrollTop = this.initial.scrollTop; this.initial = undefined; }
     if (hadFocus) this.focus(this.focused);
   }
 }

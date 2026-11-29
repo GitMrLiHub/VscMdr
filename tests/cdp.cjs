@@ -95,7 +95,7 @@ async function titlebarAction(port, icon, menuLabel) {
   try{
     await click('document.querySelector('+JSON.stringify('.part.titlebar .action-label.codicon-'+icon)+')',menuLabel?'mousedown':'click');
     if(menuLabel){
-      const expression='[...document.querySelectorAll(".monaco-menu .action-label")].find(e=>e.textContent==='+JSON.stringify('VscMdr: '+menuLabel)+')';
+      const expression='[...document.querySelectorAll(".monaco-menu .action-label")].find(e=>e.textContent==='+JSON.stringify('VscMdR: '+menuLabel)+')';
       const deadline=Date.now()+5000;
       while(!await cdp.evaluate('Boolean('+expression+')')){if(Date.now()>deadline)throw new Error('Native reading menu did not open: '+JSON.stringify(await cdp.evaluate('[...document.querySelectorAll(".monaco-menu .action-label")].map(e=>e.textContent)')));await new Promise(r=>setTimeout(r,50));}
       // VS Code intentionally delays enabling menu mouseup handlers by 100 ms.
