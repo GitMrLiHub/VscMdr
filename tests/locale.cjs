@@ -11,7 +11,7 @@ const project = path.resolve(__dirname, '..');
 const version = require('../prototype/package.json').version;
 const language = require('../scripts/language-pack.lock.json');
 const release = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64');
-const evidence = path.join(project, 'docs/verification/audit-20261128/locale');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/audit-20261128/locale'));
 const results = [];
 let root, profile, port, code, active;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -21,6 +21,14 @@ async function until(fn, label) {
   throw new Error('Timed out: ' + label + (error ? '; ' + error.message : ''));
 }
 async function check(name, fn) { await fn(); results.push({ name, passed: true }); console.log('PASS ' + name); }
+async function readCatalog(file) {
+  // VS Code may rebuild this cache after startup. Observe its completed JSON
+  // rather than treating a mid-write read as a failed repair.
+  return until(async () => {
+    const value = JSON.parse(await fs.readFile(file, 'utf8'));
+    return value?.['zh-cn']?.translations?.vscode ? value : undefined;
+  }, 'completed language catalog');
+}
 async function launch(file) {
   await run(path.join(release, 'VscMdR.exe'), ['--quiet', '--data-dir', profile, '--code', code, '--open', file], {
     env: { ...process.env, VSCMDR_TEST_MODE: '1', VSCMDR_TEST_PORT: String(port) }, windowsHide: true, timeout: 20000
@@ -57,7 +65,7 @@ async function chromeLanguage() {
   await check('a fresh Unicode data directory displays Simplified Chinese on its first launch', async () => {
     await launch(source); await page(source);
     const ui = await until(async () => { const state = await chromeLanguage(); return state.more?.includes('更多操作') && state; }, 'Chinese workbench');
-    const catalog = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
+    const catalog = (await readCatalog(catalogFile));
     assert(catalog['zh-cn']); assert.equal(catalog['zh-cn'].extensions[0].version, language.version);
     const relative = path.relative(profile, catalog['zh-cn'].translations.vscode);
     assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
@@ -75,29 +83,29 @@ async function chromeLanguage() {
     finally { browser.close(); }
   });
   await check('hot opens reuse the existing Chinese catalog without requesting a restart', async () => {
-    const before = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
+    const before = (await readCatalog(catalogFile));
     await launch(source); await page(source);
-    assert.deepEqual(JSON.parse(await fs.readFile(catalogFile, 'utf8')), before);
+    assert.deepEqual((await readCatalog(catalogFile)), before);
     assert((await chromeLanguage()).more.includes('更多操作'));
     await close();
   });
   await check('a structurally invalid language catalog is repaired instead of trusting a stray path', async () => {
-    const valid = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
+    const valid = (await readCatalog(catalogFile));
     await fs.writeFile(catalogFile, JSON.stringify({'zh-cn': null, unrelated: valid['zh-cn'].translations.vscode}));
     await launch(source); await page(source);
     assert((await chromeLanguage()).more.includes('更多操作'));
-    assert.equal(JSON.parse(await fs.readFile(catalogFile, 'utf8'))['zh-cn'].extensions[0].version, language.version);
+    assert.equal((await readCatalog(catalogFile))['zh-cn'].extensions[0].version, language.version);
     await close();
   });
   await check('invalid UTF-8 in a language catalog cannot prevent a Markdown file from opening', async () => {
     await fs.writeFile(catalogFile, Buffer.from([0xff, 0xfe, 0x22, 0x7b]));
     await launch(source); await page(source);
     assert((await chromeLanguage()).more.includes('更多操作'));
-    assert(JSON.parse(await fs.readFile(catalogFile, 'utf8'))['zh-cn']);
+    assert((await readCatalog(catalogFile))['zh-cn']);
     await close();
   });
   await check('a catalog outside the selected data directory is replaced with the local bundled pack', async () => {
-    const valid = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
+    const valid = (await readCatalog(catalogFile));
     const external = path.join(root, 'outside', 'main.i18n.json');
     await fs.mkdir(path.dirname(external), { recursive: true }); await fs.writeFile(external, 'external content remains unchanged');
     const local = valid['zh-cn'].translations.vscode;
@@ -105,7 +113,7 @@ async function chromeLanguage() {
     await fs.writeFile(catalogFile, JSON.stringify(valid));
     await launch(source); await page(source);
     assert((await chromeLanguage()).more.includes('更多操作'));
-    assert.equal(path.relative(local, JSON.parse(await fs.readFile(catalogFile, 'utf8'))['zh-cn'].translations.vscode), '');
+    assert.equal(path.relative(local, (await readCatalog(catalogFile))['zh-cn'].translations.vscode), '');
     assert.equal(await fs.readFile(external, 'utf8'), 'external content remains unchanged');
     await close();
   });
@@ -117,7 +125,7 @@ async function chromeLanguage() {
     await fs.cp(path.join(release, 'extensions', language.directory), target, { recursive: true });
     const manifest = JSON.parse(await fs.readFile(path.join(target, 'package.json'), 'utf8')); manifest.version = newerVersion;
     await fs.writeFile(path.join(target, 'package.json'), JSON.stringify(manifest));
-    const catalog = JSON.parse(await fs.readFile(catalogFile, 'utf8')), item = catalog['zh-cn'];
+    const catalog = (await readCatalog(catalogFile)), item = catalog['zh-cn'];
     item.extensions[0].version = newerVersion; item.hash = crypto.createHash('md5').update(language.id + newerVersion).digest('hex');
     for (const key of Object.keys(item.translations)) item.translations[key] = path.join(target, path.relative(path.join(profile, 'extensions', language.directory), item.translations[key]));
     await fs.writeFile(catalogFile, JSON.stringify(catalog));
@@ -127,7 +135,7 @@ async function chromeLanguage() {
     await fs.writeFile(registryFile, JSON.stringify(entries));
     await fs.writeFile(path.join(profile, 'extensions/local-vscmdr.vscmdr-prototype-' + version + '/build.id'), 'previous-build');
     await launch(source); await page(source);
-    const restored = JSON.parse(await fs.readFile(catalogFile, 'utf8'))['zh-cn'];
+    const restored = (await readCatalog(catalogFile))['zh-cn'];
     assert.equal(restored.extensions[0].version, newerVersion); assert.equal(path.relative(restored.translations.vscode, item.translations.vscode), '');
     assert((await chromeLanguage()).more.includes('更多操作'));
   });

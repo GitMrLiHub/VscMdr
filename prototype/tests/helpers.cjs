@@ -183,10 +183,17 @@ async function createHost(t, options = {}) {
 
 async function ready(panel) {
   panel.receive({ type: 'ready' });
-  await until(() => panel.webview.posted.some(message => message.type === 'render' || message.type === 'error'), 'reader render');
-  const result = panel.webview.posted.findLast(message => message.type === 'render');
+  await until(() => panel.webview.posted.some(message => message.pageId === panel.pageId && (message.type === 'render' || message.type === 'error')), 'reader render');
+  const result = panel.webview.posted.findLast(message => message.pageId === panel.pageId && message.type === 'render');
   assert(result, JSON.stringify(panel.webview.posted));
   return result.payload;
 }
 
-module.exports = { createHost, ready, until, sleep, projectRoot };
+async function commit(panel) {
+  const value = await ready(panel);
+  panel.receive({ type: 'rendered', version: value.version });
+  await until(() => panel.webview.posted.some(message => message.type === 'commitAccepted' && message.pageId === panel.pageId && message.version === value.version), 'page commit');
+  return value;
+}
+
+module.exports = { createHost, ready, commit, until, sleep, projectRoot };

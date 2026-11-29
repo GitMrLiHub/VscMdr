@@ -13,7 +13,7 @@ const release = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64');
 const oldExe = path.join(project, 'dist/VscMdR-0.3.1-win-x64/VscMdR.exe');
 const unfixedExe = path.join(project, 'dist/VscMdR-0.3.2-win-x64/VscMdR.exe');
 const source = path.join(project, 'README.md');
-const evidence = path.join(project, 'docs/verification/audit-20261128/header');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/audit-20261128/header'));
 const results = [];
 let root, profile, code, port, activePage;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

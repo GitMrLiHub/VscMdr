@@ -21,8 +21,8 @@
 #include <wrl/wrappers/corewrappers.h>
 
 namespace fs = std::filesystem;
-constexpr wchar_t Version[] = L"0.5.0";
-constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.5.0";
+constexpr wchar_t Version[] = L"0.5.2";
+constexpr wchar_t Extension[] = L"local-vscmdr.vscmdr-prototype-0.5.2";
 struct Failure { std::wstring message; };
 [[noreturn]] void Fail(const std::wstring& text) { throw Failure{text}; }
 std::wstring Env(const wchar_t* name) {

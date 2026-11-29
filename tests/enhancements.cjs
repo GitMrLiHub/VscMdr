@@ -10,7 +10,7 @@ const { deflateSync, crc32 } = require('node:zlib');
 const { reader, workbench, titlebarAction, closeWorkbench } = require('./cdp.cjs');
 const run = promisify(execFile), version = require('../prototype/package.json').version;
 const project = path.resolve(__dirname, '..'), exe = path.join(project, 'dist', `VscMdR-${version}-win-x64`, 'VscMdR.exe');
-const evidence = path.join(project, 'docs/verification/v0.5.0/critical');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/v' + version + '/critical'));
 const results = []; let root, port, page, browser, originalClipboard, completed = false;
 const boundaries = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

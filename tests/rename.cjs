@@ -10,7 +10,7 @@ const { reader, workbench, titlebarAction, titlebarState, closeWorkbench } = req
 const project = path.resolve(__dirname, '..'), version = require('../prototype/package.json').version;
 const executable = path.join(project, 'dist/VscMdR-' + version + '-win-x64/VscMdR.exe');
 const legacy = process.env.VSCMDR_RENAME_LEGACY_EXE ?? path.join(project, 'dist/VscMdr-0.4.1-win-x64/VscMdr.exe');
-const evidence = path.join(project, 'docs/verification/v' + version + '/rename');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/v' + version + '/rename'));
 const results = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let root, profile, port, env, page, browser, opened = false;

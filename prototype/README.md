@@ -1,6 +1,10 @@
-# VscMdR 阅读扩展 0.5.0
+# VscMdR 阅读扩展 0.5.2
 
 本目录包含单窗口 Markdown 只读扩展和阅读页面。Windows 入口由上级 `launcher` 的原生 EXE 提供，运行方法见 [使用说明](../USAGE.md)。
+
+0.5.2 将正文表格的纵向 overscroll 恢复为 auto；横向保持 contain，展开表格保持双轴 contain。`node tests/table-scroll.cjs` 在仓库根目录使用真实 Chromium 滚轮输入验证滚动行为。
+
+0.5.1 修复键盘阅读焦点、图片查看、刷新取消后的旧正文操作和设置输入校验，补齐小文档的首屏显示计时。`npm test` 运行完整代码测试，`node tests/experience.cjs` 在仓库根目录验证实际阅读体验。
 
 0.5.0 实现图片查看层、代码默认及单块换行、字号与章节快捷命令、表格展开与 TSV 复制、提示块及脚注。新增页面提交确认和 v2 状态迁移；版本概要与关键验证记录见项目根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
@@ -47,7 +51,7 @@ $env:VSCMDR_TEST_CODE = 'C:/实际目录/Microsoft VS Code/Code.exe'
 node tests/enhancements.cjs
 ~~~
 
-本阶段使用 `test:enhancements` 验证新渲染器、v2 迁移、页面确认、导航结果与复制队列；`node --test prototype/tests/performance.test.cjs` 检查 Worker、分批传输和大文件取消；`tests/enhancements.cjs` 检查真实 VS Code 窗口的关键交互。首次读取 `node:sqlite` 可能打印实验性 API 提示，它仅用于开发测试中核对状态落盘，不进入发行包。按用户要求，本次没有执行完整历史套件。
+`test:enhancements` 验证新渲染器、v2 迁移、页面确认、导航结果与复制队列；`npm --prefix prototype test` 包含全部九个测试文件。`tests/enhancements.cjs` 和 `tests/experience.cjs` 检查真实 VS Code 窗口的交互；其他窗口脚本分别覆盖启动、大文件、中文、便携目录和升级。可用 `VSCMDR_TEST_EVIDENCE` 为窗口脚本指定独立的记录目录。首次读取 `node:sqlite` 可能打印实验性 API 提示，它仅用于开发测试中核对状态落盘，不进入发行包。
 
 ## 源码入口
 

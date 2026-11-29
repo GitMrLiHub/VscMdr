@@ -481,6 +481,7 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     if (this.disposed || session?.disposed) return false;
     const panel = session?.panel ?? this.home, token = session?.token ?? this.homeToken;
     if (!panel) return false;
+    if (session && message.type === 'error') message = { ...message, path: session.filePath };
     try { return await panel.webview.postMessage({ ...message, token, pageId: session?.pageId ?? this.homePageId }); }
     catch { return false; }
   }
@@ -513,7 +514,10 @@ export class ReaderProvider implements vscode.CustomReadonlyEditorProvider<Reade
     const key = pageId + ':' + payload.version;
     if (session.delivered === key) return;
     session.delivered = key;
-    session.acknowledgedPageId = undefined; session.uiContext = undefined; this.updateNativeContext();
+    // A refresh can be staged while the previous committed body is still on
+    // screen. Keep that page's actions valid until its replacement commits.
+    if (!this.getCommittedPayload(session)) { session.acknowledgedPageId = undefined; session.uiContext = undefined; }
+    this.updateNativeContext();
     const fragments = !payload.html ? payload.fragments : undefined;
     const view = this.toViewPayload(session, payload);
     if (fragments?.length) {

@@ -37,7 +37,7 @@ class Cdp {
   }
   close(){for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new Error('CDP closed'));}this.pending.clear();this.ws.close();}
 }
-async function reader(port, home=false, filename, probeTimeoutMs=10000) {
+async function reader(port, home=false, filename, probeTimeoutMs=1000) {
   const targets=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   const candidates=[];
   for(const target of targets.filter(t=>t.type==='iframe')){

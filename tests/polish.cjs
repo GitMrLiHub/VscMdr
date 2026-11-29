@@ -10,7 +10,7 @@ const { reader, workbench, titlebarAction, closeWorkbench } = require('./cdp.cjs
 const project = path.resolve(__dirname, '..');
 const version = require('../prototype/package.json').version;
 const executable = path.join(project, 'dist', 'VscMdR-' + version + '-win-x64', 'VscMdR.exe');
-const evidence = path.join(project, 'docs', 'verification', 'v' + version, 'critical');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs', 'verification', 'v' + version, 'critical'));
 const results = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let root, env, port, page, first, second, large, browser;

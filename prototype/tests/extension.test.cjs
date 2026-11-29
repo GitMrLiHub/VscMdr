@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHost, ready, until, sleep } = require('./helpers.cjs');
+const { createHost, commit: ready, until, sleep } = require('./helpers.cjs');
 
 test('rename: the legacy managed title migrates without changing reading preferences', async t => {
   const host = await createHost(t, { prototype: true,
@@ -61,9 +61,8 @@ test('concurrent opens share a single pending editor and keep the latest explici
   assert.equal(host.openCalls, 1);
   assert.equal(host.panels.filter(panel => !panel.disposed).length, 1);
   const panel = host.panels.find(item => !item.disposed);
-  await ready(panel);
-  await until(() => panel.webview.posted.some(message => message.type === 'jump'), 'initial anchor');
-  assert.equal(panel.webview.posted.findLast(message => message.type === 'jump').id, 'chapter');
+  const payload = await ready(panel);
+  assert.equal(payload.anchors[payload.initialNavigation.target.anchorIndex].id, 'chapter');
 });
 
 test('a slow earlier open cannot replace the document selected by a later request', async t => {
@@ -89,18 +88,29 @@ test('polling recovers an initially invalid document when filesystem watching is
   assert.match(panel.webview.posted.findLast(message => message.type === 'render').payload.html, /Recovered/);
 });
 
+test('a decode failure before the page is ready still reports the canonical path', async t => {
+  const host = await createHost(t), file = await host.file('early-gbk.md');
+  const bytes = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]); await fs.writeFile(file, bytes);
+  const panel = await host.open(file);
+  await until(() => host.log.some(line => line.includes('DECODE_FAILED')), 'failure before ready');
+  panel.receive({ type: 'ready' });
+  await until(() => panel.webview.posted.some(message => message.type === 'error'), 'initial error page');
+  assert.equal(panel.webview.posted.findLast(message => message.type === 'error').path, file);
+  assert.deepEqual(await fs.readFile(file), bytes);
+});
+
 test('a superseded restore request keeps the recently closed record available', async t => {
   let block = false, release; const gate = new Promise(resolve => { release = resolve; });
   const host = await createHost(t, { beforeOpen: uri => block && path.basename(uri.fsPath) === 'restored.md' ? gate : undefined });
   const file = await host.file('restored.md'), other = await host.file('selected.md');
   const panel = await host.open(file), payload = await ready(panel); panel.receive({type:'rendered',version:payload.version});
-  await until(() => host.context.globalState.get('readingState.v1')?.recent.length === 1, 'read recorded');
-  panel.dispose(); await until(() => host.context.globalState.get('readingState.v1')?.closed.length === 1, 'closed recorded');
+  await until(() => host.context.globalState.get('readingState.v2')?.recent.length === 1, 'read recorded');
+  panel.dispose(); await until(() => host.context.globalState.get('readingState.v2')?.closed.length === 1, 'closed recorded');
   block = true; const pending = host.provider.action('restore');
   try {
     await until(() => host.openCalls === 2, 'restore opening'); await host.open(other); release(); await pending;
     await host.provider.shutdown();
-    assert.equal(host.context.globalState.get('readingState.v1').closed[0].path, file);
+    assert.equal(host.context.globalState.get('readingState.v2').closed[0].path, file);
     assert.equal(host.revealed.at(-1), 'selected.md');
   } finally { release(); }
 });
@@ -138,13 +148,13 @@ test('deleted source keeps snapshot anchor navigation and code copying usable', 
   panel.receive({ type: 'refresh' });
   await until(() => panel.webview.posted.some(message => message.type === 'error'), 'stale snapshot');
   assert.equal(panel.webview.posted.findLast(message => message.type === 'error').stale, true);
-  panel.receive({ type: 'link', version: payload.version, index: 0 });
-  panel.receive({ type: 'copy', version: payload.version, index: 0 });
+  panel.receive({ type: 'link', version: payload.version, index: 0, intentId: 1 });
+  panel.receive({ type: 'copy', version: payload.version, index: 0, requestId: 1 });
   await until(() => panel.webview.posted.some(message => message.type === 'jump') || host.errors.length, 'snapshot anchor');
   assert.deepEqual(host.errors, []);
-  assert.equal(panel.webview.posted.findLast(message => message.type === 'jump').id, 'chapter');
+  assert.equal(payload.anchors[panel.webview.posted.findLast(message => message.type === 'jump').target.anchorIndex].id, 'chapter');
   await until(() => host.copied.length === 1, 'snapshot copy');
-  assert.equal(host.copied[0], payload.codeBlocks[0]);
+  assert.equal(host.copied[0], 'const value = 1;\n');
 });
 
 test('refreshes replace the payload and reject messages for the previous content version', async t => {
@@ -158,8 +168,10 @@ test('refreshes replace the payload and reject messages for the previous content
   const latest = panel.webview.posted.findLast(message => message.type === 'render').payload;
   assert(latest.version > before.version);
   assert.match(latest.html, /Changed/);
-  panel.receive({ type: 'copy', version: before.version, index: 0 });
-  panel.receive({ type: 'copy', version: latest.version, index: 0 });
+  panel.receive({ type: 'rendered', version: latest.version });
+  await until(() => panel.webview.posted.some(message => message.type === 'commitAccepted' && message.version === latest.version));
+  panel.receive({ type: 'copy', version: before.version, index: 0, requestId: 1 });
+  panel.receive({ type: 'copy', version: latest.version, index: 0, requestId: 2 });
   await until(() => host.copied.length === 1, 'new copy');
   assert.deepEqual(host.copied, ['new text\n']);
 });
@@ -171,11 +183,11 @@ test('failed DOM staging keeps the previously displayed code actions usable', as
   await fs.writeFile(source, '# Changed\n\n~~~text\nreplacement\n~~~'); panel.receive({ type: 'refresh' });
   await until(() => panel.webview.posted.filter(message => message.type === 'render').length === 2, 'pending DOM');
   const latest = panel.webview.posted.findLast(message => message.type === 'render').payload;
-  panel.receive({ type: 'copy', version: before.version, index: 0 });
+  panel.receive({ type: 'copy', version: before.version, index: 0, requestId: 1 });
   await until(() => host.copied.length === 1, 'displayed code remains authoritative');
   panel.receive({ type: 'renderFailed', version: latest.version, message: 'DOM budget exceeded' });
   await until(() => panel.webview.posted.some(message => message.type === 'error' && message.stale), 'staging failure');
-  panel.receive({ type: 'copy', version: before.version, index: 0 });
+  panel.receive({ type: 'copy', version: before.version, index: 0, requestId: 2 });
   await until(() => host.copied.length === 2, 'old snapshot copy');
   assert.deepEqual(host.copied, ['const value = 1;\n', 'const value = 1;\n']);
 });
@@ -193,12 +205,13 @@ test('messages from a replaced page instance cannot overwrite position or invoke
   const oldId = panel.pageId, oldStarted = panel.pageStartedAt;
   panel.pageId = 'fresh-page-instance'; panel.pageStartedAt += 1; panel.receive({ type: 'ready' });
   await until(() => panel.webview.posted.some(message => message.type === 'bootstrap' && message.pageId === panel.pageId), 'new page bound');
+  await ready(panel);
   panel.receive({ type: 'position', version: payload.version, position: { sequence: 1, progressRatio: 0.75, blockOffsetRatio: 0 } });
   panel.receive({ type: 'ready', pageId: oldId, pageStartedAt: oldStarted });
   panel.receive({ type: 'position', pageId: oldId, pageStartedAt: oldStarted, version: payload.version, position: { sequence: 2, progressRatio: 0.01, blockOffsetRatio: 0 } });
-  panel.receive({ type: 'copy', pageId: oldId, pageStartedAt: oldStarted, version: payload.version, index: 0 });
+  panel.receive({ type: 'copy', pageId: oldId, pageStartedAt: oldStarted, version: payload.version, index: 0, requestId: 1 });
   await host.provider.shutdown();
-  const state = host.context.globalState.get('readingState.v1');
+  const state = host.context.globalState.get('readingState.v2');
   assert.equal(state.positions[source].progressRatio, 0.75); assert.equal(host.copied.length, 0);
 });
 
@@ -206,9 +219,9 @@ test('wrong tokens and out-of-range indexes cannot invoke host actions', async t
   const host = await createHost(t);
   const panel = await host.open(await host.file());
   const payload = await ready(panel);
-  panel.receive({ type: 'copy', token: 'wrong', version: payload.version, index: 0 });
-  panel.receive({ type: 'link', version: payload.version, index: 9999 });
-  panel.receive({ type: 'copy', version: payload.version, index: -1 });
+  panel.receive({ type: 'copy', token: 'wrong', version: payload.version, index: 0, requestId: 1 });
+  panel.receive({ type: 'link', version: payload.version, index: 9999, intentId: 1 });
+  panel.receive({ type: 'copy', version: payload.version, index: -1, requestId: 2 });
   await sleep(30);
   assert.equal(host.copied.length, 0);
   assert.equal(host.external.length, 0);
@@ -220,11 +233,11 @@ test('cross-document links use the reader and website links use the external bro
   await host.file('target.md', '# Target');
   const panel = await host.open(await host.file('source.md', '# Source\n\n[Target](target.md#target)\n\n[Web](https://example.com/a)'));
   const payload = await ready(panel);
-  panel.receive({ type: 'link', version: payload.version, index: 0 });
+  panel.receive({ type: 'link', version: payload.version, index: 0, intentId: 1 });
   await until(() => host.panels.length === 2, 'target reader');
-  await ready(host.panels[1]);
-  assert.equal(host.panels[1].webview.posted.findLast(message => message.type === 'jump').id, 'target');
-  panel.receive({ type: 'link', version: payload.version, index: 1 });
+  const target = await ready(host.panels[1]);
+  assert.equal(target.anchors[target.initialNavigation.target.anchorIndex].id, 'target');
+  panel.receive({ type: 'link', version: payload.version, index: 1, intentId: 2 });
   await until(() => host.external.length === 1, 'external browser');
   assert.deepEqual(host.external, ['https://example.com/a']);
 });
@@ -330,10 +343,17 @@ test('native action enablement follows document history and active home state', 
   const payload = await ready(panel);
   assert.equal(host.contexts.get('vscmdr.documentActive'), true);
   assert.equal(host.contexts.get('vscmdr.canBack'), false);
-  panel.receive({ type: 'link', version: payload.version, index: 0 });
+  const origin = { sequence: 1, progressRatio: 0, blockOffsetRatio: 0 };
+  panel.receive({ type: 'link', version: payload.version, index: 0, intentId: 1, sourcePosition: origin });
+  await until(() => host.panels.length === 2, 'target opened');
+  const targetPanel = host.panels[1], target = await ready(targetPanel);
+  targetPanel.receive({ type: 'navigated', version: target.version, requestId: target.initialNavigation.requestId, result: 'ok', position: origin });
   await until(() => host.contexts.get('vscmdr.canBack'), 'native back enabled');
   assert.equal(host.contexts.get('vscmdr.canForward'), false);
   await host.commands.get('vscmdr.back')();
+  const restore = panel.webview.posted.findLast(message => message.type === 'restorePosition');
+  panel.receive({ type: 'navigated', version: payload.version, requestId: restore.requestId, result: 'ok', position: origin });
+  await until(() => host.contexts.get('vscmdr.canForward'), 'history replay committed');
   assert.equal(host.contexts.get('vscmdr.canBack'), false);
   assert.equal(host.contexts.get('vscmdr.canForward'), true);
   host.provider.showHome();

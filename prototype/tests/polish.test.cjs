@@ -65,14 +65,14 @@ test('critical: encoding is persisted only after the matching DOM commit and fai
   await until(() => panel.webview.posted.some(m => m.type === 'error'));
   panel.receive({ type: 'encoding', encoding: 'gbk' });
   await until(() => panel.webview.posted.some(m => m.type === 'render'));
-  assert.equal(host.context.globalState.get('readingState.v1')?.encodings[file], undefined);
+  assert.equal(host.context.globalState.get('readingState.v2')?.encodings[file], undefined);
   const payload = panel.webview.posted.findLast(m => m.type === 'render').payload;
   panel.receive({ type: 'rendered', version: payload.version });
-  await until(() => host.context.globalState.get('readingState.v1')?.encodings[file] === 'gbk');
+  await until(() => host.context.globalState.get('readingState.v2')?.encodings[file] === 'gbk');
   const previousErrors = panel.webview.posted.filter(m => m.type === 'error').length;
   panel.receive({ type: 'encoding', encoding: 'utf-8' });
   await until(() => panel.webview.posted.filter(m => m.type === 'error').length > previousErrors);
-  assert.equal(host.context.globalState.get('readingState.v1').encodings[file], 'gbk');
+  assert.equal(host.context.globalState.get('readingState.v2').encodings[file], 'gbk');
 });
 
 test('critical: removing a recent entry preserves its position and encoding', async t => {
@@ -82,8 +82,8 @@ test('critical: removing a recent entry preserves its position and encoding', as
   panel.receive({ type: 'position', version: payload.version, position: { sequence: 1, blockOffsetRatio: 0, progressRatio: 0.6 } });
   await host.provider.shutdown();
   panel.receive({ type: 'removeRecent', path: file });
-  await until(() => host.context.globalState.get('readingState.v1')?.recent.length === 0);
-  const saved = host.context.globalState.get('readingState.v1');
+  await until(() => host.context.globalState.get('readingState.v2')?.recent.length === 0);
+  const saved = host.context.globalState.get('readingState.v2');
   assert.equal(saved.positions[file].progressRatio, 0.6); assert.equal(saved.encodings[file], 'utf-8');
   assert.equal(await fs.readFile(file, 'utf8'), '# Chapter\n\n[Go](#chapter)\n\n~~~js\nconst value = 1;\n~~~\n');
 });

@@ -90,13 +90,13 @@ test('balanced fragments and block IDs remain stable when preceding content is i
  assert.equal(before.codeBlocks.length,1);
 });
 function memoryStorage(initial) {
- const map=new Map(initial===undefined?[]:[['readingState.v1',initial]]);
+ const map=new Map(initial===undefined?[]:[['readingState.v2',initial]]);
  return {get:key=>structuredClone(map.get(key)),async update(key,value){map.set(key,structuredClone(value));}};
 }
 test('invalid persisted state is reported and preserved instead of overwritten',async()=>{
  const original={version:99,invalid:true},storage=memoryStorage(original),errors=[];
  const state=new core.ReadingState(storage,e=>errors.push(e));await state.load();state.patch({theme:'dark'});
- await assert.rejects(state.flush());assert.deepEqual(storage.get('readingState.v1'),original);assert(errors.length);
+ await assert.rejects(state.flush());assert.deepEqual(storage.get('readingState.v2'),original);assert(errors.length);
 });
 test('VS Code state preserves preferences, recent, closed, encoding and positions across activation',async t=>{
  const root=await temporary(t),file=path.join(root,'document.md'),storage=memoryStorage(),store=new core.ReadingState(storage);
@@ -111,7 +111,7 @@ test('state bounds old positions and retries a failed persistence write',async t
  const root=await temporary(t),storage=memoryStorage(),store=new core.ReadingState(storage);await store.load();
  for(let i=0;i<550;i++)store.savePosition(path.join(root,i+'.md'),{sequence:i,progressRatio:.5,blockOffsetRatio:0});
  const save=storage.update;let fail=true;storage.update=async(...args)=>{if(fail){fail=false;throw new Error('disk failure');}return save(...args);};
- await assert.rejects(store.flush(),/disk failure/);await store.flush();const data=storage.get('readingState.v1');assert.equal(Object.keys(data.positions).length,500);
+ await assert.rejects(store.flush(),/disk failure/);await store.flush();const data=storage.get('readingState.v2');assert.equal(Object.keys(data.positions).length,500);
  const restored=new core.ReadingState(storage);await restored.load();assert.equal(restored.position(path.join(root,'549.md')).sequence,549);
 });
 
@@ -119,13 +119,13 @@ test('very long recent paths cannot make reading state permanently unwritable',a
  const storage=memoryStorage(),state=new core.ReadingState(storage);await state.load();let last;
  for(let i=0;i<100;i++){last=path.resolve('a'.repeat(240).concat(path.sep).repeat(85),i+'.md');state.read(last);}
  state.savePosition(last,{sequence:1,progressRatio:.7,blockOffsetRatio:0});await state.flush();
- const data=storage.get('readingState.v1');assert(Buffer.byteLength(JSON.stringify(data))<=2*1024*1024);
+ const data=storage.get('readingState.v2');assert(Buffer.byteLength(JSON.stringify(data))<=2*1024*1024);
  assert.equal(data.recent[0].path,last);assert.equal(data.positions[last].progressRatio,.7);
 });
 
 test('inconsistent recently closed identifiers preserve the damaged saved state',async()=>{
  const storage=memoryStorage(),state=new core.ReadingState(storage);await state.load();state.close(path.resolve('sample.md'));await state.flush();
- const data=storage.get('readingState.v1');data.sequence=0;await storage.update('readingState.v1',data);
+ const data=storage.get('readingState.v2');data.sequence=0;await storage.update('readingState.v2',data);
  const errors=[],restored=new core.ReadingState(storage,error=>errors.push(error));await restored.load();
- await assert.rejects(restored.flush());assert(errors.length);assert.deepEqual(storage.get('readingState.v1'),data);
+ await assert.rejects(restored.flush());assert(errors.length);assert.deepEqual(storage.get('readingState.v2'),data);
 });

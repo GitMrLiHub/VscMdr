@@ -8,7 +8,7 @@ const { reader, Cdp, titlebarAction, titlebarState, closeWorkbench } = require('
 const project = path.resolve(__dirname, '..');
 const version=require('../prototype/package.json').version;
 const exe = path.join(project, 'dist/VscMdR-'+version+'-win-x64/VscMdR.exe');
-const evidence = path.join(project, 'docs/verification/v' + version + '/reading');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/v' + version + '/reading'));
 const results = [];
 const smoke = process.argv.includes('--smoke');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -124,7 +124,12 @@ async function registrationMenu(screenshot) {
     await until(()=>p.evaluate('getComputedStyle(document.getElementById("document")).fontSize==="21px"'),'font');await p.evaluate('document.getElementById("settings-close").click()');
   });
   await check('atomic external save refreshes outline and find while preserving readonly source',async()=>{
-    const p=await page(first);const temporary=first+'.tmp';await fs.writeFile(temporary,body+tallCode+'\n## Added\n\ncross **inline** again\n');await fs.rename(temporary,first);
+    const p=await page(first);
+    // Opening settings closes the find bar, so establish this check's query.
+    await titlebarAction(port,'search');
+    await p.evaluate('document.getElementById("query").value="cross inline";document.getElementById("query").dispatchEvent(new Event("input",{bubbles:true}))');
+    await until(()=>p.evaluate('document.getElementById("find-count").textContent==="1 / 1"'),'search before refresh');
+    const temporary=first+'.tmp';await fs.writeFile(temporary,body+tallCode+'\n## Added\n\ncross **inline** again\n');await fs.rename(temporary,first);
     await until(()=>p.evaluate('Boolean(document.getElementById("vscmdr-heading-added")) && document.getElementById("find-count").textContent==="1 / 2"'),'refresh');
     await p.evaluate('document.getElementById("find-close").click()');
   });
@@ -177,7 +182,8 @@ async function registrationMenu(screenshot) {
   await check('restart opens empty home with persisted preferences and recent reading',async()=>{
     await closeBrowser();const ordinary=await outer(ordinaryPort);try{assert(await ordinary.evaluate('document.title.includes("ordinary.txt")'));}finally{ordinary.close();}await run([]);const home=await page(undefined,true);
     await until(()=>home.evaluate('document.getElementById("home-recent").textContent.includes("README")'),'persisted recent');
-    assert.equal(await home.evaluate('getComputedStyle(document.getElementById("document")).fontSize'),'21px');
+    // Recent rows arrive with bootstrap; preferences apply in the next frame.
+    await until(()=>home.evaluate('getComputedStyle(document.getElementById("document")).fontSize==="21px"'),'persisted reading font');
     assert.equal((await titlebarState(port,'search')).disabled,true);assert.equal((await titlebarState(port,'refresh')).disabled,true);
     assert.equal((await titlebarState(port,'folder-opened')).disabled,false);
     await registrationMenu('home-registration-menu.png');

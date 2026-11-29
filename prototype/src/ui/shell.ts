@@ -53,7 +53,7 @@ export function createShell(webview: vscode.Webview, extensionUri: vscode.Uri, h
     '<input id="recent-filter" type="search" maxlength="256" placeholder="按文件名或路径过滤" aria-label="过滤最近阅读"><div id="recent-list"></div>',
     '<h3>最近关闭</h3><input id="closed-filter" type="search" maxlength="256" placeholder="按文件名或路径过滤" aria-label="过滤最近关闭"><div id="closed-list"></div>', button('clear-recent', '清空最近阅读列表'), '</section>',
     '<section id="settings" class="drawer" role="dialog" aria-modal="true" aria-label="阅读设置" hidden><div class="drawer-head"><h2>阅读设置</h2>', button('settings-close', '关闭'), '</div>',
-    settings, '<div class="settings-actions">', button('reset-settings', '恢复默认'), '</div></section>',
+    '<p id="settings-status" role="status"></p>', settings, '<div class="settings-actions">', button('reset-settings', '恢复默认'), '</div></section>',
     '<section id="image-panel" class="reader-modal" role="dialog" aria-modal="true" aria-label="查看图片" hidden><div class="modal-head"><span id="image-description"></span>',
     button('image-fit', '适应窗口'), button('image-actual', '原始尺寸'), button('image-out', '−', '缩小'), '<span id="image-scale" role="status"></span>', button('image-in', '+', '放大'), button('image-close', '关闭'),
     '</div><div id="image-viewport" tabindex="0" aria-label="图片视口，可拖动或使用方向键"><img id="image-view-content" alt="" draggable="false"></div><p class="modal-help">滚轮缩放 · 拖动平移 · 0 适应窗口 · 1 原始尺寸 · Esc 关闭</p></section>',

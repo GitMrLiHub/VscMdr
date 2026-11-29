@@ -74,9 +74,9 @@ test('enforces a byte limit before rendering and refuses overlong lines', async 
   const large = path.join(folder, 'large.md');
   const longLine = path.join(folder, 'line.md');
   await fs.writeFile(large, Buffer.alloc(core.MAX_DOCUMENT_BYTES + 1, 65));
-  await fs.writeFile(longLine, 'A'.repeat(core.MAX_LINE_LENGTH + 1));
+  await fs.writeFile(longLine, 'A'.repeat(core.MAX_LARGE_LINE_BYTES + 1));
   await assert.rejects(core.readMarkdown(large), /上限/);
-  await assert.rejects(core.readMarkdown(longLine), /超长单行/);
+  await assert.rejects(core.readMarkdown(longLine), /单行.*上限/);
 });
 
 test('accepts CR-only line endings within the per-line budget', async () => {
@@ -216,7 +216,7 @@ test('escapes document HTML and stores image/link references outside HTML', asyn
 
 test('validates Webview messages and rejects missing, negative or stale-shaped indexes', () => {
   assert(core.isClientMessage({ type: 'ready' }));
-  assert(core.isClientMessage({ type: 'link', version: 1, index: 0 }));
+  assert(core.isClientMessage({ type: 'link', version: 1, index: 0, intentId: 1 }));
   assert(!core.isClientMessage({ type: 'save' }));
   assert(!core.isClientMessage({ type: 'copy', version: '1', index: 0 }));
   assert(!core.isClientMessage({ type: 'link', version: 1, index: -1 }));

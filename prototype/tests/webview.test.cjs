@@ -33,7 +33,7 @@ async function page(t, home = false, savedState) {
   const timers = new Set();
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
   const script = await fs.readFile(path.join(projectRoot, 'dist/webview/main.js'), 'utf8');
-  vm.runInNewContext(script, {
+  const sandbox = vm.createContext({
     document, window, console, Element: window.Element, HTMLElement: window.HTMLElement,
     HTMLInputElement: window.HTMLInputElement, HTMLSelectElement: window.HTMLSelectElement,
     // Layout and theme mutation delivery are browser concerns; use an explicit observer stub.
@@ -44,43 +44,57 @@ async function page(t, home = false, savedState) {
     clearTimeout,
     acquireVsCodeApi() { acquisitions++; return { postMessage: value => sent.push(value), getState: () => viewState, setState: value => { viewState = JSON.parse(JSON.stringify(value)); } }; }
   });
+  vm.runInContext(script, sandbox, { timeout: 2000 });
   const send = message => {
+    if (message.type === 'bootstrap') message = { ...message, state: { codeWrapRevision: 1, ...message.state } };
     const event = new window.Event('message');
     event.data = { token: panel.token, ...message };
-    window.dispatchEvent(event);
+    sandbox.testEvent = event;
+    vm.runInContext('window.dispatchEvent(testEvent)', sandbox, { timeout: 2000 });
   };
   return {
     window, document, body, sent, html, token: panel.token,
     get viewState() { return viewState; },
     get acquisitions() { return acquisitions; }, send,
-    flush() { for (const callback of frames.splice(0)) callback(); }
+    flush() {
+      for (const callback of frames.splice(0)) {
+        sandbox.testFrame = callback;
+        vm.runInContext('testFrame()', sandbox, { timeout: 2000 });
+      }
+      const rendered = sent.findLast(message => message.type === 'rendered');
+      if (rendered) send({ type: 'commitAccepted', version: rendered.version });
+    }
   };
 }
 
 function payload(version = 1, title = 'Current') {
   return {
     version, path: 'C:\\docs\\source.md',
-    html: '<h1 id="vscmdr-heading-chapter" data-reader-heading> ' + title + '</h1><a href="#" data-link-id="0">Go</a><button data-copy-id="0">Copy</button>',
+    html: '<h1 id="vscmdr-heading-chapter" data-reader-heading> ' + title + '</h1><a href="#" data-link-id="0">Go</a><button data-copy-id="0">Copy</button><span data-code-status="0"></span>',
     headings: [{ id: 'chapter', text: title, level: 1, line: 0 }],
-    links: ['#chapter'], images: [], codeBlocks: ['const value = 1;\n'], imageData: {}, warnings: []
+    links: [], images: [], codeBlocks: [], tables: [],
+    anchors: [{ index: 0, id: 'chapter', domId: 'vscmdr-heading-chapter', kind: 'heading', sourceLine: 0 }], imageData: {}, warnings: []
   };
 }
 
 test('reader acquires the API once and only emits indexed host actions', async t => {
   const ui = await page(t);
   assert.equal(ui.acquisitions, 1);
-  assert.equal(ui.sent[0].type, 'ready');
-  const identity = { pageId: ui.sent[0].pageId, pageStartedAt: ui.sent[0].pageStartedAt };
+  const ready = ui.sent.find(message => message.type === 'ready');
+  const identity = { pageId: ready.pageId, pageStartedAt: ready.pageStartedAt };
   assert.equal(identity.pageId, ui.document.body.dataset.pageId); assert(Number.isFinite(identity.pageStartedAt));
   ui.send({ type: 'render', payload: payload() });
   ui.flush();
   ui.document.querySelector('a[data-link-id]').click();
   ui.document.querySelector('button[data-copy-id]').click();
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.sent.filter(message => ['rendered', 'link', 'copy'].includes(message.type)))), [
-    { type: 'rendered', version: 1, token: ui.token, ...identity },
-    { type: 'link', version: 1, index: 0, token: ui.token, ...identity },
-    { type: 'copy', version: 1, index: 0, token: ui.token, ...identity }
-  ]);
+  const messages = ui.sent.filter(message => ['rendered', 'link', 'copy'].includes(message.type));
+  assert.deepEqual(messages.map(message => message.type), ['rendered', 'link', 'copy']);
+  for (const message of messages) {
+    assert.equal(message.version, 1); assert.equal(message.token, ui.token);
+    assert.equal(message.pageId, identity.pageId); assert.equal(message.pageStartedAt, identity.pageStartedAt);
+  }
+  assert.equal(messages[1].index, 0); assert.equal(messages[1].intentId, 1);
+  assert.equal(messages[2].index, 0); assert.equal(messages[2].requestId, 1);
 });
 
 test('a stale render or stale error cannot replace a newer document version', async t => {
@@ -95,15 +109,27 @@ test('a stale render or stale error cannot replace a newer document version', as
   assert.doesNotMatch(ui.document.getElementById('notice').textContent, /Old failure/);
 });
 
+test('small documents report first content before or with the full commit', async t => {
+  const ui = await page(t); ui.send({ type: 'render', payload: payload() }); ui.flush();
+  const first = ui.sent.findIndex(message => message.type === 'firstPaint');
+  const full = ui.sent.findIndex(message => message.type === 'rendered');
+  assert(first >= 0 && first < full);
+  assert(Number(ui.document.body.dataset.firstContentAt) > 0);
+  assert(Number(ui.document.body.dataset.renderedAt) >= Number(ui.document.body.dataset.firstContentAt));
+  ui.flush(); assert.equal(ui.sent.filter(message => message.type === 'firstPaint').length, 1);
+});
+
 test('copy feedback cannot erase a stale snapshot status or warning', async t => {
   const ui = await page(t);
   ui.send({ type: 'render', payload: payload() });
+  ui.flush();
+  ui.document.querySelector('button[data-copy-id]').click();
   ui.send({ type: 'loading', version: 2, path: payload().path });
   ui.send({ type: 'error', version: 2, message: 'Source was deleted', stale: true });
-  ui.send({ type: 'copied', version: 1 });
+  ui.send({ type: 'copyResult', version: 1, kind: 'code', index: 0, requestId: 1, status: 'copied' });
   assert.match(ui.document.getElementById('state').textContent, /旧快照/);
   assert.match(ui.document.getElementById('notice').textContent, /Source was deleted/);
-  assert.match(ui.document.getElementById('copy-state').textContent, /已复制/);
+  assert.match(ui.document.querySelector('[data-code-status]').textContent, /已复制/);
 });
 
 test('initial loading and failure show the attempted path and a useful error body', async t => {
@@ -115,14 +141,23 @@ test('initial loading and failure show the attempted path and a useful error bod
   assert.match(ui.document.getElementById('notice').textContent, /Not UTF-8/);
 });
 
+test('an early decode error shows its path and encoding controls without a loading message', async t => {
+  const ui = await page(t);
+  ui.send({ type: 'error', version: 1, path: payload().path, message: 'Not UTF-8', stale: false });
+  assert.equal(ui.document.getElementById('path').textContent, payload().path);
+  assert.equal(ui.document.getElementById('path').disabled, false);
+  assert.equal(ui.document.getElementById('encoding-state').disabled, false);
+  assert.equal(ui.document.getElementById('recovery').hidden, false);
+});
+
 test('invalid raster data becomes a text placeholder when the browser rejects it', async t => {
   const ui = await page(t);
   const value = payload();
   value.html = '<img data-resource-id="0" alt="Broken picture">';
   value.imageData = { 0: 'data:image/png;base64,broken' };
   ui.send({ type: 'render', payload: value });
-  ui.document.querySelector('img').dispatchEvent(new ui.window.Event('error'));
-  assert.equal(ui.document.querySelector('img'), null);
+  ui.document.querySelector('#content img').dispatchEvent(new ui.window.Event('error'));
+  assert.equal(ui.document.querySelector('#content img'), null);
   assert.match(ui.body.textContent, /图片未加载.*Broken picture/);
 });
 
@@ -130,7 +165,7 @@ test('a jump queued before a new render cannot move the newer document', async t
   const ui = await page(t);
   ui.send({ type: 'render', payload: payload() });
   ui.flush();
-  ui.send({ type: 'jump', version: 1, id: 'chapter' });
+  ui.send({ type: 'jump', version: 1, target: { kind: 'anchor', anchorIndex: 0 } });
   ui.send({ type: 'render', payload: payload(2) });
   ui.flush();
   assert.equal(ui.body.scrollTop, 0);
@@ -185,15 +220,15 @@ test('zero-height layout during teardown is not saved as a top-of-document posit
 
 test('home exposes open and rejects page drag-and-drop without requesting a file path', async t => {
   const ui = await page(t, true);
-  assert.equal(ui.sent[0].type, 'ready');
+  assert(ui.sent.some(message => message.type === 'ready'));
   assert.equal(ui.document.getElementById('refresh'), null);
   assert.equal(ui.document.querySelector('header'), null);
   const drop = new ui.window.Event('drop', { bubbles: true, cancelable: true });
   ui.document.dispatchEvent(drop);
   assert.equal(drop.defaultPrevented, true);
-  assert.equal(ui.sent.length, 1);
+  assert.equal(ui.sent.filter(message => message.type !== 'uiContext').length, 1);
   ui.document.getElementById('open').click();
-  assert.equal(ui.sent[1].type, 'open');
+  assert.equal(ui.sent.at(-1).type, 'open');
   assert.match(ui.html, /connect-src 'none'/);
   assert.doesNotMatch(ui.html, /unsafe-inline|unsafe-eval/);
 });
@@ -201,6 +236,7 @@ test('home exposes open and rejects page drag-and-drop without requesting a file
 test('clicking the outline divider preserves the saved width and cancelling a drag restores it', async t => {
   const ui = await page(t), defaults = require('../dist/core.cjs').defaults;
   ui.send({ type: 'bootstrap', state: { preferences: { ...defaults, outlineWidthPx: 360 }, preferencesRevision: 2, recent: [], closed: [] } });
+  ui.flush();
   const splitter = ui.document.getElementById('splitter'); ui.sent.length = 0;
   splitter.dispatchEvent(new ui.window.Event('pointerdown')); splitter.dispatchEvent(new ui.window.Event('pointerup'));
   assert.equal(ui.sent.find(message => message.type === 'preferences').patch.outlineWidthPx, 360);
@@ -332,6 +368,7 @@ test('optimization: a hidden outline and recent drawer build their rows only whe
   const ui = await page(t), { defaults } = require('../dist/core.cjs');
   ui.send({ type: 'bootstrap', state: { preferences: { ...defaults, outlineVisible: false }, preferencesRevision: 2,
     recent: [{ path: 'C:\\docs\\recent.md' }], closed: [] } });
+  ui.flush();
   ui.send({ type: 'render', payload: payload() }); ui.flush();
   assert.equal(ui.document.querySelectorAll('#outline button[data-heading]').length, 0);
   assert.equal(ui.document.querySelectorAll('#recent-list .recent-row').length, 0);

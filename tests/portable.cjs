@@ -10,7 +10,7 @@ const runFile = promisify(execFile);
 const project = path.resolve(__dirname,'..');
 const version = require('../prototype/package.json').version;
 const exe = path.join(project,'dist','VscMdR-'+version+'-win-x64','VscMdR.exe');
-const evidence = path.join(project, 'docs/verification/audit-20261128/portable');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/audit-20261128/portable'));
 const results = [], browsers = new Set();
 let root, code, sourceCode, activePage;
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));

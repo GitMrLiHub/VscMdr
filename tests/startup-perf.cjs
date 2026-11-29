@@ -13,7 +13,7 @@ const version = require('../prototype/package.json').version;
 const targetVersion = process.env.VSCMDR_BENCH_VERSION ?? version;
 assert(['0.4.0', version].includes(targetVersion));
 const baseline = targetVersion !== version;
-const evidence = path.join(project, 'docs/verification/v' + version + '/startup');
+const evidence = path.resolve(process.env.VSCMDR_TEST_EVIDENCE ?? path.join(project, 'docs/verification/v' + version + '/startup'));
 const bundleName = baseline ? 'VscMdr' : 'VscMdR';
 const executable = path.join(project, 'dist/' + bundleName + '-' + targetVersion + '-win-x64/' + bundleName + '.exe');
 const report = { version: targetVersion, date: '2026-11-29', scope: baseline ? 'startup-timing-only' : 'startup-critical-only',

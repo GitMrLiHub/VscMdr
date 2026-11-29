@@ -2,7 +2,7 @@
   "name": "vscmdr-prototype",
   "displayName": "VscMdR",
   "description": "Open local Markdown in a dedicated read-only view.",
-  "version": "0.5.0",
+  "version": "0.5.2",
   "publisher": "local-vscmdr",
   "private": true,
   "engines": {
@@ -355,7 +355,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node scripts/build.mjs",
-    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs tests/polish.test.cjs tests/performance.test.cjs",
+    "test": "npm run build && node --test tests/core.test.cjs tests/extension.test.cjs tests/webview.test.cjs tests/startup.test.cjs tests/reading.test.cjs tests/language.test.cjs tests/polish.test.cjs tests/performance.test.cjs tests/enhancements.test.cjs",
     "test:critical": "npm run test:enhancements",
     "test:startup": "npm run build && node --test tests/performance.test.cjs && node --test --test-name-pattern=optimization: tests/webview.test.cjs",
     "test:enhancements": "npm run build && node --test tests/enhancements.test.cjs tests/performance.test.cjs"

@@ -1,5 +1,5 @@
 import type { PageMessage, ReaderViewPayload as ReaderPayload, NavigationTarget, ModalKind } from '../protocol';
-import { defaults, validPosition, type Preferences, type ReadingPosition, type StateSnapshot } from '../models';
+import { defaults, validPosition, validatePreferences, type Preferences, type ReadingPosition, type StateSnapshot } from '../models';
 import { OutlineController, readOutlineState } from './outline';
 import { FindController } from './find';
 import { LayoutController } from './layout';
@@ -249,7 +249,8 @@ function finishRender(payload: ReaderPayload, previous?: ReadingPosition, epoch 
     } else { layout.restore(position); if (pendingPosition?.requestId) navigationResult = { version: payload.version, requestId: pendingPosition.requestId, result: 'ok', position: layout.capture() }; }
     pendingPosition = undefined;
     positionedVersion = payload.version;
-    content.style.visibility = ''; updateProgress(); find.refresh(); tableViewer.measure(content); document.body.dataset.renderedAt = String(Date.now());
+    content.style.visibility = ''; updateProgress(); find.refresh(); tableViewer.measure(content);
+    reportFirstContent(payload.version); document.body.dataset.renderedAt = String(Date.now());
     send({ type: 'rendered', version: payload.version });
     ackTimers = [500, 1500].map(delay => setTimeout(() => { if (current === payload && committedVersion !== payload.version && document.body.dataset.active !== 'false') { send({ type: 'rendered', version: payload.version }); if (delay === 1500) required('copy-state').textContent = '阅读操作尚未就绪，请刷新'; } }, delay));
     firstContent(payload.version);
@@ -262,13 +263,14 @@ interface PendingRender {
 }
 let pendingRender: PendingRender | undefined;
 function firstContent(version: number): void {
-  requestAnimationFrame(() => {
-    if (version !== rendering || version !== latestRequest) return;
-    if (document.body.dataset.firstContentVersion === String(version)) return;
-    document.body.dataset.firstContentVersion = String(version);
-    document.body.dataset.firstContentAt = String(Date.now());
-    send({ type: 'firstPaint', version });
-  });
+  requestAnimationFrame(() => reportFirstContent(version));
+}
+function reportFirstContent(version: number): void {
+  if (version !== rendering || version !== latestRequest) return;
+  if (document.body.dataset.firstContentVersion === String(version)) return;
+  document.body.dataset.firstContentVersion = String(version);
+  document.body.dataset.firstContentAt = String(Date.now());
+  send({ type: 'firstPaint', version });
 }
 function consumeFragments(version: number, offset: number, fragments: string[], nextOffset: number, done: boolean): void {
   const pending = pendingRender;
@@ -297,7 +299,7 @@ function consumeFragments(version: number, offset: number, fragments: string[], 
     if (index < fragments.length) { requestAnimationFrame(step); return; }
     pending.offset = nextOffset; pending.processing = false;
     if (done) {
-      if (!pending.progressive) { content.style.visibility = 'hidden'; content.replaceChildren(pending.staging); }
+      if (!pending.progressive) { clearOperations(); enableControls(false); content.style.visibility = 'hidden'; content.replaceChildren(pending.staging); }
       pendingRender = undefined; pending.payload.stream = undefined;
       finishRender(pending.payload, pending.previous, pending.epoch);
     } else {
@@ -314,19 +316,21 @@ function consumeFragments(version: number, offset: number, fragments: string[], 
 function render(payload: ReaderPayload): void {
   if (!payload || !Number.isSafeInteger(payload.version) || payload.version < 1 || payload.version < latestRequest || payload.version < (current?.version ?? 0)) return;
   latestRequest = rendering = payload.version; pendingRender = undefined; positionedVersion = 0;
-  modal.close('replace'); clearOperations(); enableControls(false);
+  modal.close('replace');
   document.body.dataset.firstContentVersion = ''; document.body.dataset.firstContentAt = '';
   const epoch = navigationEpoch;
   const previous = current?.path === payload.path ? layout.capture() : undefined;
   const fragments = payload.fragments;
   document.body.dataset.large = String(Boolean(payload.large || payload.layoutLarge));
   if (!payload.stream && (!fragments || payload.html && payload.html.length < 256 * 1024)) {
+    clearOperations(); enableControls(false);
     content.style.visibility = 'hidden'; content.innerHTML = payload.html || '<p class="empty">文档为空。</p>';
     finishRender(payload, previous, epoch); return;
   }
   pendingRender = { payload, previous, epoch, staging: document.createDocumentFragment(),
     progressive: !current && !payload.position && !payload.initialNavigation && !savedPosition && !pendingJump && !pendingPosition,
     published: false, processing: false, nodes: 0, offset: 0 };
+  if (pendingRender.progressive) { clearOperations(); enableControls(false); }
   state.textContent = payload.large ? '大文档正在排版…' : '正在排版…';
   if (payload.stream) send({ type: 'renderChunkRequest', version: payload.version, offset: 0 });
   else consumeFragments(payload.version, 0, fragments!, fragments!.length, true);
@@ -402,6 +406,7 @@ function openDialog(id: string): void {
   if (id === 'recent-panel') {
     recentList(required('recent-list'), snapshot.recent); recentList(required('closed-list'), snapshot.closed, true);
   }
+  if (id === 'settings') required('settings-status').textContent = '';
   modal.open(required(id), () => {});
 }
 function closeDialog(): void {
@@ -447,7 +452,21 @@ required('settings').addEventListener('change', event => {
   const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked
     : ['fontSizePx', 'lineHeight', 'contentMaxWidthPx', 'outlineWidthPx'].includes(input.name) ? Number(input.value)
     : input.name === 'outlineExpandDepth' && input.value !== 'all' ? Number(input.value) : input.value;
-  send({ type: 'preferences', patch: { [input.name]: value } });
+  const patch = { [input.name]: value };
+  try {
+    if (input instanceof HTMLInputElement && input.checkValidity && !input.checkValidity()) throw new Error(input.validationMessage);
+    validatePreferences(patch);
+  } catch {
+    const label = input.closest('label')?.querySelector('span')?.textContent ?? '设置';
+    const limits = input instanceof HTMLInputElement && input.type === 'number' ? '，范围为 ' + input.min + '–' + input.max : '';
+    required('settings-status').textContent = label + '的值无效' + limits + '，已恢复原值。';
+    const previous = preferences[input.name as keyof Preferences];
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(previous);
+    else input.value = String(previous);
+    return;
+  }
+  required('settings-status').textContent = '';
+  send({ type: 'preferences', patch });
 });
 const splitter = required('splitter');
 let dragging = false, width = preferences.outlineWidthPx;
@@ -500,7 +519,10 @@ document.addEventListener('click', event => {
   } else {
     const image = button?.dataset.imageOpen !== undefined ? images.get(Number(button.dataset.imageOpen))?.image
       : element.tagName === 'IMG' && !element.closest('a') ? element as HTMLImageElement : undefined;
-    if (!image || window.getSelection?.()?.toString() || pointerOrigin && Math.hypot(event.clientX - pointerOrigin.x, event.clientY - pointerOrigin.y) > 5) return;
+    if (!image) return;
+    // Explicit controls also work with keyboard activation and an existing
+    // selection. Only direct image clicks need selection/drag protection.
+    if (!button && (window.getSelection?.()?.toString() || event.detail > 0 && pointerOrigin && Math.hypot(event.clientX - pointerOrigin.x, event.clientY - pointerOrigin.y) > 5)) return;
     narrowOutlineOpen = false; updateSidebar();
     imageViewer.open(image, current.version, button ?? images.get(Number(image.dataset.resourceId))!.button);
   }
@@ -558,6 +580,7 @@ window.addEventListener('message', (event: MessageEvent) => {
     committedVersion = message.version; document.body.dataset.contentReady = 'true';
     for (const timer of ackTimers) clearTimeout(timer); ackTimers = []; required('copy-state').textContent = '';
     enableControls(true); sendContext();
+    if (!modal.root && !narrowOutlineOpen && document.body.dataset.active !== 'false' && (!document.activeElement || document.activeElement === document.body)) scroll.focus({ preventScroll: true });
     const result = navigationResult;
     if (result && result.version === message.version) { send({ type: 'navigated', ...result }); navigationResult = undefined; }
     layout.publish();
@@ -580,6 +603,11 @@ window.addEventListener('message', (event: MessageEvent) => {
     latestRequest = message.version; rendering = -1; pendingRender = undefined; loading = false; stale = Boolean(message.stale);
     content.style.visibility = '';
     scroll.setAttribute('aria-busy', 'false'); required('cancel-load').hidden = true;
+    if (typeof message.path === 'string') {
+      required('path').textContent = message.path; required('path').title = message.path;
+      required('encoding-state').textContent = (current?.encoding ?? 'utf-8').toUpperCase();
+      for (const id of ['path', 'encoding-state', 'reveal-file']) required<HTMLButtonElement>(id).disabled = false;
+    }
     state.textContent = stale ? '只读 · 旧快照' : '无法读取';
     announce((stale ? '当前显示为旧快照。' : '') + String(message.message));
     if (!current) pendingFind = false;
